@@ -367,13 +367,21 @@ $("pdfBtn").onclick=async()=>{const v=readForm();let logo=null;try{logo=await to
 
 /* ---------- email invoice ---------- */
 $("mailBtn").onclick=()=>{const v=readForm(),box=$("mailBox");if(!v.client.email||!/@/.test(v.client.email)){toast("Add the client's email address first");$("cEmail").focus();return}
-  const sub=fill(S.isubj||DEFSET.isubj,v),body=fill(S.ibody||DEFSET.ibody,v),cc=ccList();
-  box.hidden=false;box.innerHTML='<p style="margin:0 0 8px"><b>Email ready</b> to '+esc(v.client.email)+(cc?' · CC '+esc(cc):' · <span class="hint warn" style="display:inline">add your business email in Settings to be copied in</span>')+'</p>'+
-  '<div class="bar"><a class="btn small" id="mailOpen" href="'+esc(mailHref(v.client.email,sub,body))+'">Open in email app</a><button class="btn ghost small" type="button" id="mailCopy">Copy email</button><button class="btn ghost small" type="button" id="mailDone">Mark invoice as sent</button></div>'+
-  '<p class="hint">Download the PDF first and attach it to the email. If the email app does not open, use Copy email and paste it into your email.</p>';
-  $("mailCopy").onclick=async()=>{try{await navigator.clipboard.writeText(mailText(v.client.email,sub,body));toast("Email copied")}catch(e){toast("Copy was blocked here")}};
+  box.hidden=false;box.innerHTML='<p style="margin:0 0 8px"><b>Email to client</b></p>'+
+  '<div class="row"><div><label for="mTo">To</label><input id="mTo" type="email"></div><div><label for="mCc">CC (your business)</label><input id="mCc" placeholder="office@yourbusiness.com.au"></div></div>'+
+  '<label for="mSub" style="margin-top:10px">Subject</label><input id="mSub"><label for="mBody" style="margin-top:10px">Message</label><textarea id="mBody" rows="7"></textarea>'+
+  '<p class="hint" id="mCcWarn"></p><p style="margin:10px 0 6px;font-weight:600">Send with</p><div class="bar" id="mLinks"></div>'+
+  '<div class="bar" style="margin-top:10px"><button class="btn ghost small" type="button" id="mailCopy">Copy email</button><button class="btn ghost small" type="button" id="mailDone">Mark invoice as sent</button></div>'+
+  '<p class="hint">Gmail and Outlook open a new message in your browser with the client in To and your business in CC. Download the PDF first and attach it before sending.</p>';
+  $("mTo").value=v.client.email;$("mCc").value=ccList();$("mSub").value=fill(S.isubj||DEFSET.isubj,v);$("mBody").value=fill(S.ibody||DEFSET.ibody,v);
+  const upd=()=>{const m=getMail();$("mLinks").innerHTML=sendLinks(m.to,m.cc,m.sub,m.body);$("mCcWarn").textContent=m.cc?"":"No CC address: add your business email above (or in Settings) to be copied in.";$("mCcWarn").className="hint"+(m.cc?"":" warn")};
+  for(const id of["mTo","mCc","mSub","mBody"])$(id).addEventListener("input",upd);upd();
+  $("mCc").addEventListener("change",async()=>{const c=cleanList($("mCc").value);if(c&&c!==S.cc){S.cc=c;try{await store.setDoc("config/company",S);toast("CC address saved for future emails")}catch(e){}}});
+  $("mailCopy").onclick=async()=>{const m=getMail();try{await navigator.clipboard.writeText(mailText(m.to,m.sub,m.body,m.cc));toast("Email copied")}catch(e){toast("Copy was blocked here")}};
   $("mailDone").onclick=async()=>{readForm();cur.status=cur.status==="paid"?"paid":"sent";cur.emailed=today();$("fStatus").value=cur.status;if(cur.id){await store.putInv(JSON.parse(JSON.stringify(cur)));const i=INV.findIndex(x=>x.id===cur.id);if(i>=0)INV[i]=JSON.parse(JSON.stringify(cur));renderList();renderRem();toast("Marked as sent")}else{toast("Marked as sent. Press Save invoice to keep it.")}};
 };
+const cleanList=t=>(t||"").split(/[,;\s]+/).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).join(",");
+const getMail=()=>({to:cleanList($("mTo").value),cc:cleanList($("mCc").value),sub:$("mSub").value,body:$("mBody").value});
 
 /* ---------- list ---------- */
 function renderList(){const q=$("lSearch").value.toLowerCase(),st=$("lStatus").value;
@@ -394,13 +402,17 @@ const dBetween=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"
 function nextRem(v){if(!v.rem||!v.rem.on||status(v)==="paid"||!v.due||!v.client.email)return null;const last=(v.rem.sent||[]).slice(-1)[0]||"",ev=Math.max(1,+v.rem.every||7),first=addDays(v.due,-(+v.rem.before||0));
   if(!last||last<first)return first;if(last<v.due)return v.due;return addDays(last,ev)}
 const ccList=()=>(S.cc||S.email||"").split(/[,;\s]+/).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).join(",");
-const mailHref=(to,sub,body)=>{const cc=ccList();return"mailto:"+encodeURIComponent(to)+"?"+(cc?"cc="+encodeURIComponent(cc)+"&":"")+"subject="+encodeURIComponent(sub)+"&body="+encodeURIComponent(body)};
-const mailText=(to,sub,body)=>"To: "+to+(ccList()?"\nCc: "+ccList():"")+"\nSubject: "+sub+"\n\n"+body;
+const E=encodeURIComponent;
+const gmailHref=(to,cc,sub,body)=>"https://mail.google.com/mail/?view=cm&fs=1&to="+E(to)+(cc?"&cc="+E(cc):"")+"&su="+E(sub)+"&body="+E(body);
+const outlookHref=(to,cc,sub,body)=>"https://outlook.office.com/mail/deeplink/compose?to="+E(to)+(cc?"&cc="+E(cc):"")+"&subject="+E(sub)+"&body="+E(body);
+const sendLinks=(to,cc,sub,body)=>'<a class="btn small" target="_blank" rel="noopener" href="'+esc(gmailHref(to,cc,sub,body))+'">Gmail</a><a class="btn small" target="_blank" rel="noopener" href="'+esc(outlookHref(to,cc,sub,body))+'">Outlook</a><a class="btn ghost small" href="'+esc(mailHref(to,sub,body,cc))+'">Email app</a>';
+const mailHref=(to,sub,body,ccIn)=>{const cc=ccIn==null?ccList():ccIn;return"mailto:"+encodeURIComponent(to)+"?"+(cc?"cc="+encodeURIComponent(cc)+"&":"")+"subject="+encodeURIComponent(sub)+"&body="+encodeURIComponent(body)};
+const mailText=(to,sub,body,ccIn)=>{const cc=ccIn==null?ccList():ccIn;return"To: "+to+(cc?"\nCc: "+cc:"")+"\nSubject: "+sub+"\n\n"+body};
 const fill=(s,v)=>s.replace(/\{client\}/g,v.client.name||"there").replace(/\{number\}/g,v.number).replace(/\{balance\}/g,money(totals(v).bal)).replace(/\{due\}/g,nice(v.due)).replace(/\{total\}/g,money(totals(v).total)).replace(/\{bank\}/g,S.bank||"").replace(/\{business\}/g,S.name);
 function renderRem(){const t=today(),all=INV.map(v=>({v,n:nextRem(v)})).filter(x=>x.n).sort((a,b)=>a.n.localeCompare(b.n));const due=all.filter(x=>x.n<=t),next=all.filter(x=>x.n>t);
   const b=$("remBadge");b.hidden=!due.length;b.textContent=due.length;
   const row=(x,isDue)=>{const v=x.v,sub=fill(S.subj,v),body=fill(S.body,v),href=mailHref(v.client.email,sub,body);
-    return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'<div class="hint">'+esc(v.client.email)+((v.rem.sent||[]).length?' · '+v.rem.sent.length+' reminder(s) sent, last '+nice(v.rem.sent.slice(-1)[0]):'')+'</div></td><td class="num">'+money(totals(v).bal)+'</td><td>'+nice(v.due)+'</td><td>'+(isDue?"Today":nice(x.n))+'</td><td>'+(isDue?'<div class="bar"><a class="btn small" href="'+esc(href)+'">Open email</a><button class="btn ghost small" data-copy="'+esc(v.id)+'">Copy email</button><button class="btn ghost small" data-sent="'+esc(v.id)+'">Mark as sent</button></div>':"")+'</td></tr>'};
+    return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'<div class="hint">'+esc(v.client.email)+((v.rem.sent||[]).length?' · '+v.rem.sent.length+' reminder(s) sent, last '+nice(v.rem.sent.slice(-1)[0]):'')+'</div></td><td class="num">'+money(totals(v).bal)+'</td><td>'+nice(v.due)+'</td><td>'+(isDue?"Today":nice(x.n))+'</td><td>'+(isDue?'<div class="bar">'+sendLinks(v.client.email,ccList(),sub,body)+'<button class="btn ghost small" data-copy="'+esc(v.id)+'">Copy email</button><button class="btn ghost small" data-sent="'+esc(v.id)+'">Mark as sent</button></div>':"")+'</td></tr>'};
   const tbl=(list,isDue,empty)=>list.length?'<div class="scroll"><table class="list stack"><thead><tr><th>Invoice</th><th>Client</th><th class="num">Balance</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>'+list.map(x=>row(x,isDue)).join("")+"</tbody></table></div>":'<div class="empty">'+empty+"</div>";
   $("remDue").innerHTML=tbl(due,true,"No reminders due today.");$("remNext").innerHTML=tbl(next,false,"No reminders scheduled. Reminders need a saved, unpaid invoice with a client email.")}
 $("v-rem").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.find(x=>x.id===(d.copy||d.sent));if(!v)return;
