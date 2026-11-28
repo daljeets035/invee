@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+/* VOICE: calm, exact office tool for a migration practice — money must read clearly.
+   IDEA: an engineering-datasheet invoice desk: cobalt title strip, paper invoice beside the form.
+   PICTURE: the live invoice sheet itself, updating as you type.
+   COLOUR and TYPE: brand colour (raspberry #c8234a by default, set in Settings) strip, white paper, black ink, pale #eef2ff zones; Space Grotesk + Inter.
+   LAYOUT: tabs in the strip; form left, paper right; stacks below 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#0a0d18);--paper:light-dark(#fff,#121829);--ink:light-dark(#0d1220,#e8ecf8);--mute:light-dark(#5a6378,#9aa4bd);--line:light-dark(#d9dfec,#27304a);--zone:light-dark(#eef2ff,#161f3a);--co:#c8234a;--co2:light-dark(var(--co),color-mix(in srgb,var(--co) 55%,#fff));--zone:light-dark(color-mix(in srgb,var(--co) 7%,#fff),color-mix(in srgb,var(--co) 14%,#0a0d18));--warn:light-dark(#9a5b00,#ffc266);--warnbg:light-dark(#fff4e0,#2b2110);--ok:light-dark(#0b7a43,#5fd69a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+.strip{background:var(--co);color:#fff;padding:14px max(4vw,16px) 0}
+.strip h1{font-size:clamp(22px,3vw,30px);display:flex;align-items:center;gap:10px}.strip h1 img{width:38px;height:38px;border-radius:10px;box-shadow:0 0 0 2px #fff6}
+.swatches{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.swatches button{width:44px;height:44px;border-radius:10px;border:2px solid var(--line);cursor:pointer}
+.logoBox{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:6px}.logoBox img{height:64px;max-width:200px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px}
+.strip p{margin:4px 0 12px;opacity:.85;font-size:14px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;background:transparent;color:#fff;border:0;border-radius:8px 8px 0 0;padding:12px 16px;font:500 15px Inter,sans-serif;cursor:pointer;min-height:44px;opacity:.8}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1}
+nav .badge{background:#ffc266;color:#1a1200;border-radius:10px;padding:0 7px;font-size:12px;margin-left:6px}
+main{padding:24px max(4vw,16px) 60px;max-width:1400px;margin:0 auto}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card+.card{margin-top:16px}
+.card h2{font-size:18px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mute);font-weight:500}
+input,select,textarea{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;margin-top:4px}
+textarea{min-height:80px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--co2);outline-offset:1px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid var(--co2);background:var(--co);color:#fff;font:600 15px Inter,sans-serif;cursor:pointer;text-decoration:none}
+.btn.ghost{background:transparent;color:var(--co2)}
+.btn.small{min-height:36px;padding:6px 10px;font-size:14px}
+.btn.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.item{border:1px solid var(--line);background:var(--zone);border-radius:10px;padding:12px;margin-bottom:12px}
+.item .top{display:flex;gap:8px;align-items:end}
+.item .top>div{flex:1}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.hint.warn{color:var(--warn)}
+.note{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:14px}
+.note a{color:inherit}
+/* paper */
+.paper{background:#fff;color:#0d1220;border-radius:6px;box-shadow:0 1px 0 #0001,0 12px 40px #0d122026;padding:clamp(18px,3vw,36px);position:sticky;top:16px;font-size:14px}
+.paper .ph{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:3px solid var(--co);padding-bottom:14px}
+.paper .ph h3{font-size:22px}
+.paper .big{font:600 30px "Space Grotesk",sans-serif;color:var(--co)}
+.paper table{width:100%;border-collapse:collapse;margin-top:16px}
+.paper th{text-align:left;font-size:12px;color:#5a6378;border-bottom:1px solid #d9dfec;padding:6px 4px;font-weight:600}
+.paper td{border-bottom:1px solid #eef0f5;padding:8px 4px;vertical-align:top}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.paper .tot{margin-left:auto;max-width:300px;margin-top:12px}
+.paper .tot div{display:flex;justify-content:space-between;padding:3px 0}
+.paper .tot .grand{border-top:2px solid #0d1220;margin-top:6px;padding-top:8px;font-weight:700;font-size:16px}
+.paper .meta{color:#5a6378;font-size:13px}
+.paper .foot{margin-top:18px;font-size:12px;color:#5a6378;border-top:1px solid #d9dfec;padding-top:10px;white-space:pre-line}
+.lbl{font-size:12px;color:#5a6378;text-transform:none;font-weight:600;margin-top:12px}
+/* tables */
+.scroll{overflow-x:auto}
+table.list{width:100%;border-collapse:collapse;background:var(--paper)}
+table.list th{text-align:left;font-size:13px;color:var(--mute);padding:10px;border-bottom:1px solid var(--line);font-weight:600}
+table.list td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.fees input{min-height:38px;padding:6px 8px;font-size:15px;margin:0;width:100px}
+table.fees input.nt{width:260px}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.pill.draft{background:var(--zone);color:var(--mute)}.pill.sent{background:var(--zone);color:var(--co2)}.pill.paid{background:light-dark(#e3f6ec,#10291c);color:var(--ok)}.pill.overdue{background:light-dark(#fde8e6,#2e1311);color:var(--bad)}
+.empty{text-align:center;color:var(--mute);padding:40px 16px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(120px);background:#0d1220;color:#fff;padding:12px 18px;border-radius:10px;transition:transform .25s;z-index:9;max-width:90vw}
+.toast.on{transform:translateX(-50%) translateY(0)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+.store{font-size:13px;opacity:.9}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.paper{position:static}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="strip">
+  <h1><img id="appLogo" alt="">Invee</h1>
+  <p>Invoices for migration services, with Home Affairs charges filled in by subclass. <span class="store" id="storeMode">Connecting to storage…</span></p>
+  <nav role="tablist">
+    <button role="tab" data-v="new" aria-selected="true">New invoice</button>
+    <button role="tab" data-v="list" aria-selected="false">Invoices</button>
+    <button role="tab" data-v="rem" aria-selected="false">Reminders<span class="badge" id="remBadge" hidden></span></button>
+    <button role="tab" data-v="fees" aria-selected="false">Department fees</button>
+    <button role="tab" data-v="set" aria-selected="false">Settings</button>
+  </nav>
+</header>
+<main>
+<div id="feeWarn" class="note" hidden></div>
+
+<section class="view on" id="v-new">
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2 id="formTitle">New invoice</h2>
+        <div class="row">
+          <div><label for="fNum">Invoice number</label><input id="fNum"></div>
+          <div><label for="fDate">Invoice date</label><input id="fDate" type="date"></div>
+          <div><label for="fDue">Due date</label><input id="fDue" type="date"></div>
+          <div><label for="fStatus">Status</label><select id="fStatus"><option value="draft">Draft</option><option value="sent">Sent</option><option value="paid">Paid</option></select></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Client</h2>
+        <div class="row">
+          <div><label for="cName">Client name</label><input id="cName" autocomplete="off"></div>
+          <div><label for="cEmail">Email</label><input id="cEmail" type="email" autocomplete="off"></div>
+          <div><label for="cPhone">Phone</label><input id="cPhone" autocomplete="off"></div>
+          <div><label for="cRef">File / client ref</label><input id="cRef" autocomplete="off"></div>
+        </div>
+        <label for="cAddr" style="margin-top:12px">Address</label><textarea id="cAddr" rows="2"></textarea>
+      </div>
+      <div class="card">
+        <h2>Services</h2>
+        <div id="items"></div>
+        <button class="btn ghost" id="addItem" type="button">+ Add another service</button>
+      </div>
+      <div class="card">
+        <h2>Payment and reminders</h2>
+        <div class="row">
+          <div><label for="fPaid">Amount already paid (AUD)</label><input id="fPaid" type="number" min="0" step="0.01" value="0"></div>
+          <div><label for="rOn">Email reminders</label><select id="rOn"><option value="1">On</option><option value="0">Off</option></select></div>
+          <div><label for="rBefore">First reminder (days before due)</label><input id="rBefore" type="number" min="0" value="3"></div>
+          <div><label for="rEvery">Then every (days after due)</label><input id="rEvery" type="number" min="1" value="7"></div>
+        </div>
+        <label for="fNotes" style="margin-top:12px">Notes on invoice</label><textarea id="fNotes" rows="2"></textarea>
+        <div class="bar" style="margin-top:16px">
+          <button class="btn" id="saveBtn" type="button">Save invoice</button>
+          <button class="btn ghost" id="pdfBtn" type="button">Download PDF</button>
+          <button class="btn ghost" id="newBtn" type="button">Start a new invoice</button>
+        </div>
+      </div>
+    </div>
+    <div><div class="paper" id="paper"></div></div>
+  </div>
+</section>
+
+<section class="view" id="v-list">
+  <div class="card">
+    <div class="bar" style="margin-bottom:12px">
+      <div style="flex:1 1 220px"><label for="lSearch">Search</label><input id="lSearch" placeholder="Client, number or service"></div>
+      <div style="flex:0 1 180px"><label for="lStatus">Status</label><select id="lStatus"><option value="">All</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="overdue">Overdue</option><option value="paid">Paid</option></select></div>
+    </div>
+    <div id="listBox"></div>
+  </div>
+</section>
+
+<section class="view" id="v-rem">
+  <div class="note">Reminders are checked every time this page opens. Each due reminder gets an email draft addressed to the client, already filled in. Open it in your email app and press send, or copy it. Then press <b>Mark as sent</b> to schedule the next one.</div>
+  <div class="card"><h2>Due now</h2><div id="remDue"></div></div>
+  <div class="card"><h2>Coming up</h2><div id="remNext"></div></div>
+</section>
+
+<section class="view" id="v-fees">
+  <div class="card">
+    <h2>Home Affairs charges by subclass (AUD)</h2>
+    <p class="hint">Base charge for the main applicant, extra applicants aged 18+ and under 18, and any second instalment. Charges usually change every 1 July. Check them against the <a href="https://immi.homeaffairs.gov.au/visas/getting-a-visa/fees-and-charges/current-visa-pricing">official visa pricing table</a> and the <a href="https://immi.homeaffairs.gov.au/visas/getting-a-visa/fees-and-charges/visa-pricing-estimator">Visa Pricing Estimator</a>, change a figure here, then press Save. Every new invoice uses the saved figures. A blank field means the charge has not been entered yet.</p>
+    <div class="row" style="margin:12px 0">
+      <div><label for="feEff">Fees effective from</label><input id="feEff" type="date"></div>
+      <div><label for="feChk">Last checked against Home Affairs</label><input id="feChk" type="date"></div>
+      <div><label for="feOac">Onshore application charge per applicant (from 28 Nov 2026)</label><input id="feOac" type="number" min="0" step="1"></div>
+      <div><label for="feSearch">Find a service</label><input id="feSearch" placeholder="e.g. 482 or partner"></div>
+    </div>
+    <div class="bar" style="margin-bottom:12px"><button class="btn" id="feSave" type="button">Save fees</button><button class="btn ghost" id="feReset" type="button">Restore built-in 2026–27 figures</button></div>
+    <div class="scroll"><table class="list fees" id="feeTable"></table></div>
+  </div>
+</section>
+
+<section class="view" id="v-set">
+  <div class="card">
+    <h2>Your business</h2>
+    <div class="row">
+      <div><label for="sName">Business name</label><input id="sName"></div>
+      <div><label for="sAbn">ABN</label><input id="sAbn"></div>
+      <div><label for="sMarn">MARN (registered agent)</label><input id="sMarn"></div>
+      <div><label for="sEmail">Email</label><input id="sEmail" type="email"></div>
+      <div><label for="sPhone">Phone</label><input id="sPhone"></div>
+      <div><label for="sGst">GST on professional fees</label><select id="sGst"><option value="1">Registered: add 10% GST</option><option value="0">Not registered</option></select></div>
+    </div>
+    <label for="sAddr" style="margin-top:12px">Address</label><textarea id="sAddr" rows="2"></textarea>
+    <div class="row" style="margin-top:12px">
+      <div><label for="sLogo">Invoice logo (PNG, JPG or SVG)</label><div class="logoBox"><img id="logoPrev" alt="Current invoice logo"><div class="bar"><label class="btn ghost small" for="sLogo" style="color:var(--co2)">Upload your logo</label><input id="sLogo" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden><button class="btn ghost small" id="logoReset" type="button">Use the Invee logo</button></div></div></div>
+      <div><label for="sColor">Brand colour</label><input id="sColor" type="color" style="max-width:120px;padding:4px"><div class="swatches" id="swatches"></div></div>
+    </div>
+    <label for="sBank" style="margin-top:12px">Payment details shown on invoices</label><textarea id="sBank" rows="3"></textarea>
+    <div class="row" style="margin-top:12px">
+      <div><label for="sPrefix">Invoice number prefix</label><input id="sPrefix"></div>
+      <div><label for="sTerms">Default payment terms (days)</label><input id="sTerms" type="number" min="0"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Reminder email</h2>
+    <p class="hint">You can use {client}, {number}, {balance}, {due} and {business}.</p>
+    <label for="sSubj">Subject</label><input id="sSubj">
+    <label for="sBody" style="margin-top:12px">Message</label><textarea id="sBody" rows="7"></textarea>
+    <div class="bar" style="margin-top:16px"><button class="btn" id="setSave" type="button">Save settings</button></div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const SVC=[["010","Bridging Visa A (BVA)"],["020","Bridging Visa B (BVB)"],["030","Bridging Visa C (BVC)"],["040","Bridging Visa D (BVD)"],["041","Bridging Visa D (BVD)"],["050","Bridging Visa E (BVE)"],["051","Bridging Visa E (BVE)"],["060","Bridging Visa F (BVF)"],["070","Bridging Visa (Removal Pending)"],["100","Partner (Migrant) Visa"],["101","Child Visa"],["102","Adoption Visa"],["103","Parent Visa"],["114","Aged Dependent Relative Visa"],["115","Remaining Relative Visa"],["116","Carer Visa"],["117","Orphan Relative Visa"],["143","Contributory Parent Visa"],["151","Former Resident Visa"],["155","Resident Return Visa"],["157","Resident Return Visa"],["173","Contributory Parent (Temporary) Visa"],["186","Employer Nomination Scheme – Direct Entry"],["186","Employer Nomination Scheme – Temporary Residence Transition"],["186","Employer Nomination Scheme – Labour Agreement"],["187","Regional Sponsored Migration Scheme Visa (Legacy)"],["188","Business Innovation and Investment Visa (Legacy)"],["189","Skilled Independent Visa"],["190","Skilled Nominated Visa"],["191","Permanent Residence (Skilled Regional) Visa"],["192","Pacific Engagement Visa"],["200","Refugee Visa"],["201","In-country Special Humanitarian Visa"],["202","Global Special Humanitarian Visa"],["203","Emergency Rescue Visa"],["204","Woman at Risk Visa"],["300","Prospective Marriage Visa"],["309","Partner (Provisional) Visa"],["400","Temporary Work (Short Stay Specialist) Visa"],["403","Temporary Work (International Relations) Visa"],["405","Investor Retirement Visa (Legacy)"],["407","Training Visa"],["408","Temporary Activity Visa"],["410","Retirement Visa (Legacy)"],["417","Working Holiday Visa"],["444","Special Category Visa"],["445","Dependent Child Visa"],["449","Humanitarian Stay (Temporary) Visa"],["457","Temporary Work (Skilled) Visa (Legacy)"],["461","New Zealand Citizen Family Relationship Visa"],["462","Work and Holiday Visa"],["476","Skilled Recognised Graduate Visa (Legacy)"],["482","Skills in Demand Visa – Core Skills"],["482","Skills in Demand Visa – Specialist Skills"],["482","Skills in Demand Visa – Labour Agreement"],["485","Temporary Graduate Visa – Post-Vocational Education Work"],["485","Temporary Graduate Visa – Post-Higher Education Work"],["485","Temporary Graduate Visa – Second Post-Higher Education Work"],["489","Skilled Regional (Provisional) Visa (Legacy)"],["491","Skilled Work Regional Visa – State Nominated"],["491","Skilled Work Regional Visa – Family Sponsored"],["494","Skilled Employer Sponsored Regional Visa – Employer Sponsored"],["494","Skilled Employer Sponsored Regional Visa – Labour Agreement"],["500","Student Visa"],["500","Student Visa – Subsequent Entrant"],["590","Student Guardian Visa"],["600","Visitor Visa – Tourist Stream"],["600","Visitor Visa – Sponsored Family Stream"],["600","Visitor Visa – Business Visitor Stream"],["600","Visitor Visa – Frequent Traveller Stream"],["600","Visitor Visa – Approved Destination Status Stream"],["601","Electronic Travel Authority (ETA)"],["602","Medical Treatment Visa"],["651","eVisitor Visa"],["771","Transit Visa"],["785","Temporary Protection Visa"],["786","Temporary (Humanitarian Concern) Visa"],["790","Safe Haven Enterprise Visa"],["801","Partner (Permanent) Visa"],["802","Child Visa"],["804","Aged Parent Visa"],["820","Partner (Temporary) Visa"],["835","Remaining Relative Visa"],["836","Carer Visa"],["837","Orphan Relative Visa"],["838","Aged Dependent Relative Visa"],["851","Resolution of Status Visa"],["852","Referred Stay (Permanent) Visa"],["858","National Innovation Visa"],["864","Contributory Aged Parent Visa"],["866","Protection Visa"],["870","Sponsored Parent (Temporary) Visa"],["884","Contributory Aged Parent (Temporary) Visa"],["887","Skilled Regional Visa"],["888","Business Innovation and Investment (Permanent) Visa"],["890","Business Owner Visa (Legacy)"],["891","Investor Visa (Legacy)"],["892","State or Territory Sponsored Business Owner Visa (Legacy)"],["893","State or Territory Sponsored Investor Visa (Legacy)"],["988","Maritime Crew Visa"],["995","Diplomatic (Temporary) Visa"],["","Standard Business Sponsorship (SBS)"],["","Employer Nomination Application"],["","Labour Market Testing (LMT)"],["","Annual Market Salary Rate (AMSR)"],["","Designated Area Migration Agreement (DAMA)"],["","Labour Agreement"],["","Expression of Interest (EOI)"],["","Registration of Interest (ROI)"],["","State and Territory Nomination"],["","Skills Assessment – ACS"],["","Skills Assessment – VETASSESS"],["","Skills Assessment – TRA"],["","Skills Assessment – AITSL"],["","Skills Assessment – Engineers Australia"],["","Skills Assessment – ANMAC"],["","Skills Assessment – CPA Australia"],["","Skills Assessment – CA ANZ"],["","Skills Assessment – IPA"],["","Skills Assessment – Other Authorities"],["","Skills Assessment Review and Appeal"],["","Australian Citizenship by Conferral"],["","Australian Citizenship by Descent"],["","Evidence of Australian Citizenship"],["","Administrative Review Tribunal (ART)"],["","ART Lodgement"],["","ART Take Over"],["","ART Submission"],["","Other ART Services"],["","Ministerial Intervention"],["","Visa Refusal Assistance"],["","Visa Cancellation Assistance"],["","Section 56 – Further Information Request"],["","Section 57 – Natural Justice Response"],["","Notice of Intention to Consider Cancellation (NOICC)"],["","Schedule 3 Waiver"],["","No Further Stay Waiver"],["","Health Waiver"],["","Character Submissions"],["","Bridging Visa Work Rights"],["","Bridging Visa Travel Rights"],["","Subsequent Entrant Application"],["","Change of Employer Nomination"],["","Change of Circumstances"],["","Visa Application Withdrawal"],["","Freedom of Information (FOI) Request"],["","VEVO Check"],["","Visa Eligibility Assessment"],["","Migration Consultation"],["","Skilled Migration Points Assessment"],["","Sponsorship Accreditation"],["","Other Migration Services"]];
+const GROUPS=[[1,9,"Bridging visas"],[10,22,"Family, parent and return visas"],[23,31,"Permanent skilled and business visas"],[32,36,"Offshore humanitarian visas"],[37,38,"Partner and prospective marriage"],[39,63,"Temporary work, holiday and graduate visas"],[64,66,"Student visas"],[67,75,"Visitor and transit visas"],[76,78,"Temporary protection visas"],[79,101,"Onshore permanent and other visas"],[102,110,"Sponsorship, nomination and EOI"],[111,121,"Skills assessments"],[122,124,"Citizenship"],[125,130,"Review and ministerial intervention"],[131,152,"Compliance and other services"]];
+const BV="Usually nil";
+const P=(m,a,c,s,n)=>({m,a:a??null,c:c??null,s:s??null,n:n||""});
+// Built-in charges from 1 July 2026 (main, adult 18+, under 18, 2nd instalment, note). Blank = not entered.
+const DEF={1:P(0,0,0,null,BV),2:P(575),3:P(0,0,0,null,BV),4:P(0,0,0,null,BV),5:P(0,0,0,null,BV),6:P(0,0,0,null,BV),7:P(0,0,0,null,BV),8:P(0,0,0,null,BV),9:P(0,0,0,null,BV),
+10:P(0,0,0,null,"Paid with the 309 application"),13:P(6600,3300,1655,2065),18:P(null,null,null,null,"Total charge about $49,900 per applicant; first instalment $555 if holding a 173"),20:P(1475),21:P(1475),22:P(4245,null,null,29130,"Second instalment payable before grant"),
+23:P(6140,3070,1535,null,"Plus nomination $540 and SAF levy $3,000 or $5,000"),24:P(6140,3070,1535,null,"Plus nomination $540 and SAF levy $3,000 or $5,000"),25:P(6140,3070,1535,null,"Plus nomination $540 and SAF levy $3,000 or $5,000"),
+28:P(6135,3070,1540),29:P(6140,3070,1535),30:P(630),37:P(11710,5860,2935),38:P(11710,5860,2935),39:P(535,535,135),42:P(535),43:P(535),45:P(840,null,null,null,"$1,000 for a second or third visa"),46:P(0,null,null,null,"Nil"),50:P(1330,675,325),47:P(4040),80:P(4040),83:P(6600),84:P(2720),86:P(6600),102:P(420,null,null,null,"Standard business sponsorship"),51:P(840,null,null,null,"$1,000 for a second or third visa"),
+53:P(4015,4015,1005,null,"Plus nomination $330 and SAF levy $1,200 or $1,800 per year"),54:P(4015,4015,1005,null,"Plus nomination $330 and SAF levy $1,200 or $1,800 per year"),55:P(4015,4015,1005,null,"Plus nomination $330 and SAF levy $1,200 or $1,800 per year"),
+56:P(5750),57:P(5750),58:P(5750),60:P(6140),61:P(6140),62:P(6140),63:P(6140),64:P(2500,1530,500,null,"$2,050 for eligible ASEAN ELICOS or non-award students"),65:P(1530,null,null,null,"Adult rate; $500 if under 18"),66:P(2500),
+67:P(250,null,null,null,"$630 if applying in Australia"),68:P(250),69:P(250),70:P(1845),74:P(0,null,null,null,"Nil"),79:P(0,0,0,null,"Paid with the 820 application"),81:P(6600,3300,1655,2065),82:P(11710,5860,2935),
+89:P(6235,3120,1560),90:P(6300,3145,1580,null,"Large second instalment applies; check the pricing table"),92:P(1515,null,null,4855,"Second instalment $10,925 for a 5-year visa; sponsor fee $420"),93:P(6300,null,null,29130),94:P(630),95:P(4375),
+103:P(330,null,null,null,"482: $330; 186 and 494: $540"),122:P(595,null,null,null,"$85 with concession card; $365 if no test needed"),123:P(380),124:P(290),125:P(3727,null,null,null,"$2,293 for a protection visa review"),126:P(3727,null,null,null,"$2,293 for a protection visa review")};
+const DEF_EFF="2026-07-01",DEF_CHK="2026-11-28",DEF_OAC=1500;
+// Onshore application charge (from 28 Nov 2026): per applicant, when the main applicant lodges in Australia
+const ONSHORE=new Set([47,56,57,58,64,65,80,81,82,83,84,86,90,93]);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>new Intl.NumberFormat("en-AU",{style:"currency",currency:"AUD"}).format(+n||0);
+const pad=n=>String(n).padStart(2,"0");
+const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const today=()=>iso(new Date());
+const addDays=(s,n)=>{const d=new Date(s+"T00:00:00");d.setDate(d.getDate()+n);return iso(d)};
+const nice=s=>s?new Date(s+"T00:00:00").toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"}):"";
+const svcLabel=no=>{const s=SVC[no-1];return s?(s[0]?s[0]+" – ":"")+s[1]:""};
+let toastT;const toast=m=>{const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),3200)};
+
+/* ---------- brand ---------- */
+const HEX=/^#[0-9a-f]{6}$/i;
+const rgb=h=>{h=HEX.test(h||"")?h:"#c8234a";return[1,3,5].map(i=>parseInt(h.slice(i,i+2),16))};
+const logoSvg=c=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="'+c+'"/><path d="M19 11h19l10 10v31a2 2 0 0 1-2 2H19a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2z" fill="#fff"/><path d="M38 11l10 10h-8a2 2 0 0 1-2-2z" fill="'+c+'" opacity=".35"/><circle cx="32.5" cy="26" r="3.6" fill="'+c+'"/><rect x="29" y="32.5" width="7" height="15" rx="3.5" fill="'+c+'"/></svg>';
+const logoSrc=()=>(S.logo&&/^data:image\/png;base64,/.test(S.logo))?S.logo:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(logoSvg(HEX.test(S.color||"")?S.color:"#c8234a"));
+const toPng=(src,max)=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const w0=im.naturalWidth||256,h0=im.naturalHeight||256,k=Math.min(1,max/Math.max(w0,h0)),cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w0*k));cv.height=Math.max(1,Math.round(h0*k));cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);ok(cv.toDataURL("image/png"))};im.onerror=no;im.src=src});
+function applyBrand(){const c=HEX.test(S.color||"")?S.color:"#c8234a";document.documentElement.style.setProperty("--co",c);$("appLogo").src=logoSrc();const lp=$("logoPrev");if(lp)lp.src=logoSrc();if(cur)renderPaper()}
+
+/* ---------- storage: Claude db when available, else this browser ---------- */
+let db=null,downloads=null;
+const LS={get(k){try{return JSON.parse(localStorage.getItem("vid_"+k))}catch(e){return null}},set(k,v){try{localStorage.setItem("vid_"+k,JSON.stringify(v))}catch(e){}}};
+const store={
+  async getDoc(p){if(db){const s=await db.doc(p).get();return s.exists?s.data():null}return LS.get(p)},
+  async setDoc(p,v){if(db)return db.doc(p).set(v);LS.set(p,v)},
+  async invoices(){if(db){const q=await db.collection("invoices").get();return q.docs.map(d=>d.data())}return Object.values(LS.get("invoices")||{})},
+  async putInv(v){if(db)return db.collection("invoices").doc(v.id).set(v);const all=LS.get("invoices")||{};all[v.id]=v;LS.set("invoices",all)},
+  async delInv(id){if(db)return db.collection("invoices").doc(id).delete();const all=LS.get("invoices")||{};delete all[id];LS.set("invoices",all)}
+};
+
+/* ---------- state ---------- */
+const DEFSET={name:"Invee",color:"#c8234a",logo:"",abn:"",marn:"",email:"",phone:"",addr:"",bank:"Bank: \nBSB: \nAccount: \nReference: your invoice number",gst:"1",prefix:"INV-",terms:14,
+subj:"Payment reminder – invoice {number}",body:"Dear {client},\n\nThis is a friendly reminder that invoice {number} has a balance of {balance}, due on {due}.\n\nIf you have already paid, please ignore this message. Reply to this email if you have any questions.\n\nKind regards,\n{business}"};
+let S={...DEFSET},FEES={},FMETA={eff:DEF_EFF,chk:DEF_CHK,oac:DEF_OAC},INV=[],cur=null;
+const fee=no=>FEES[no]||DEF[no]||P(null);
+
+function blankInv(){const d=today();return{id:"",number:nextNumber(),date:d,due:addDays(d,+S.terms||14),status:"draft",client:{name:"",email:"",phone:"",addr:""},ref:"",items:[newItem(57)],paid:0,notes:"",rem:{on:true,before:3,every:7,sent:[]}}}
+function newItem(no){const it={svc:no||"",prof:0,adults:0,kids:0,inc2:false,onshore:ONSHORE.has(+no),gov:0};it.gov=calcGov(it);return it}
+function calcGov(it){if(!it.svc)return 0;const f=fee(it.svc);return (+f.m||0)+(+it.adults||0)*(+f.a||0)+(+it.kids||0)*(+f.c||0)+(it.inc2?(+f.s||0)*(1+(+it.adults||0)):0)+(it.onshore&&ONSHORE.has(+it.svc)?oac()*(1+(+it.adults||0)+(+it.kids||0)):0)}
+const oac=()=>FMETA.oac==null?DEF_OAC:+FMETA.oac;
+function nextNumber(){let max=0;for(const v of INV){const m=/(\d+)\s*$/.exec(v.number||"");if(m)max=Math.max(max,+m[1])}return (S.prefix||"")+String(max+1).padStart(4,"0")}
+function totals(v){let prof=0,gov=0;for(const it of v.items){prof+=+it.prof||0;gov+=+it.gov||0}const gst=S.gst==="1"?Math.round(prof*10)/100:0;const total=prof+gst+gov;return{prof,gst,gov,total,bal:Math.max(0,total-(+v.paid||0))}}
+function status(v){if(v.status==="paid"||(totals(v).bal<=0&&totals(v).total>0))return"paid";if(v.due&&v.due<today())return"overdue";return v.status}
+
+/* ---------- service select ---------- */
+const svcOptions=sel=>'<option value="">Choose a service…</option>'+GROUPS.map(([a,b,g])=>'<optgroup label="'+esc(g)+'">'+SVC.slice(a-1,b).map((_,i)=>{const no=a+i;return'<option value="'+no+'"'+(no==sel?" selected":"")+">"+esc(svcLabel(no))+"</option>"}).join("")+"</optgroup>").join("");
+
+/* ---------- form ---------- */
+function loadForm(v){cur=JSON.parse(JSON.stringify(v));$("formTitle").textContent=v.id?"Edit invoice "+v.number:"New invoice";
+  $("fNum").value=v.number;$("fDate").value=v.date;$("fDue").value=v.due;$("fStatus").value=v.status==="overdue"?"sent":v.status;
+  $("cName").value=v.client.name;$("cEmail").value=v.client.email;$("cPhone").value=v.client.phone;$("cAddr").value=v.client.addr;$("cRef").value=v.ref;
+  $("fPaid").value=v.paid;$("fNotes").value=v.notes;$("rOn").value=v.rem.on?"1":"0";$("rBefore").value=v.rem.before;$("rEvery").value=v.rem.every;renderItems();renderPaper()}
+function readForm(){const v=cur;v.number=$("fNum").value.trim();v.date=$("fDate").value;v.due=$("fDue").value;v.status=$("fStatus").value;
+  v.client={name:$("cName").value.trim(),email:$("cEmail").value.trim(),phone:$("cPhone").value.trim(),addr:$("cAddr").value.trim()};v.ref=$("cRef").value.trim();
+  v.paid=+$("fPaid").value||0;v.notes=$("fNotes").value;v.rem.on=$("rOn").value==="1";v.rem.before=Math.max(0,+$("rBefore").value||0);v.rem.every=Math.max(1,+$("rEvery").value||7);return v}
+function renderItems(){$("items").innerHTML=cur.items.map((it,i)=>{const f=it.svc?fee(it.svc):null;const blank=f&&f.m==null;
+  return'<div class="item" data-i="'+i+'"><div class="top"><div><label for="sv'+i+'">Visa or service</label><select id="sv'+i+'" data-k="svc">'+svcOptions(it.svc)+'</select></div>'+(cur.items.length>1?'<button class="btn danger small" type="button" data-del="'+i+'" aria-label="Remove service">Remove</button>':"")+'</div>'+
+  '<div class="row" style="margin-top:10px"><div><label for="pf'+i+'">Professional fee (AUD, ex GST)</label><input id="pf'+i+'" type="number" min="0" step="0.01" data-k="prof" value="'+(+it.prof||0)+'"></div>'+
+  '<div><label for="ad'+i+'">Extra applicants 18+</label><input id="ad'+i+'" type="number" min="0" data-k="adults" value="'+(+it.adults||0)+'"></div>'+
+  '<div><label for="kd'+i+'">Extra applicants under 18</label><input id="kd'+i+'" type="number" min="0" data-k="kids" value="'+(+it.kids||0)+'"></div>'+
+  '<div><label for="gv'+i+'">Department fee (AUD)</label><input id="gv'+i+'" type="number" min="0" step="0.01" data-k="gov" value="'+(+it.gov||0)+'"></div></div>'+
+  (f&&f.s?'<label style="margin-top:10px;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-k="inc2" style="width:20px;min-height:20px;margin:0"'+(it.inc2?" checked":"")+'> Include second instalment ('+money(f.s)+' per adult)</label>':"")+
+  (it.svc&&ONSHORE.has(+it.svc)?'<label style="margin-top:10px;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-k="onshore" style="width:20px;min-height:20px;margin:0"'+(it.onshore?" checked":"")+'> Lodged in Australia: add onshore application charge ('+money(oac())+' per applicant, from 28 Nov 2026)</label>'+(+it.svc===64||+it.svc===65?'<p class="hint">Not charged for ASEAN citizens, ELICOS or non-award students.</p>':"")+(+it.svc>=56&&+it.svc<=58||+it.svc===82?'<p class="hint">Eligible Pacific Island and Timor-Leste citizens are exempt.</p>':""):"")+
+  (f?'<p class="hint'+(blank?" warn":"")+'">'+(blank?"No department fee saved for this service yet. Enter it here, or add it on the Department fees tab.":"Main "+money(f.m)+(f.a!=null?" · 18+ "+money(f.a):"")+(f.c!=null?" · under 18 "+money(f.c):""))+(f.n?" · "+esc(f.n):"")+' <button class="btn ghost small" type="button" data-re="'+i+'">Recalculate</button></p>':"")+'</div>'}).join("")}
+$("items").addEventListener("input",e=>{const box=e.target.closest(".item");if(!box)return;const it=cur.items[+box.dataset.i],k=e.target.dataset.k;if(!k)return;
+  if(k==="svc"){it.svc=+e.target.value||"";it.inc2=false;it.onshore=ONSHORE.has(it.svc);it.gov=calcGov(it);renderItems()}
+  else if(k==="onshore"){it.onshore=e.target.checked;it.gov=calcGov(it);renderItems()}
+  else if(k==="inc2"){it.inc2=e.target.checked;it.gov=calcGov(it);renderItems()}
+  else{it[k]=+e.target.value||0;if(k==="adults"||k==="kids"){it.gov=calcGov(it);const g=box.querySelector('[data-k=gov]');if(g)g.value=it.gov}}renderPaper()});
+$("items").addEventListener("click",e=>{const d=e.target.dataset;if(d.del!=null){cur.items.splice(+d.del,1);renderItems();renderPaper()}if(d.re!=null){const it=cur.items[+d.re];it.gov=calcGov(it);renderItems();renderPaper()}});
+$("addItem").onclick=()=>{readForm();cur.items.push(newItem(""));renderItems();renderPaper()};
+for(const id of["fNum","fDate","fDue","fStatus","cName","cEmail","cPhone","cAddr","cRef","fPaid","fNotes"])$(id).addEventListener("input",()=>{readForm();renderPaper()});
+
+function renderPaper(){const v=readForm(),t=totals(v);
+  $("paper").innerHTML='<div class="ph"><div style="display:flex;gap:14px;align-items:flex-start"><img src="'+esc(logoSrc())+'" alt="" style="height:56px;max-width:160px;object-fit:contain"><div><h3>'+esc(S.name)+'</h3><div class="meta">'+[S.abn&&"ABN "+esc(S.abn),S.marn&&"MARN "+esc(S.marn),esc(S.email),esc(S.phone)].filter(Boolean).join(" · ")+(S.addr?"<br>"+esc(S.addr).replace(/\n/g,"<br>"):"")+'</div></div></div><div style="text-align:right"><div class="big">'+(S.gst==="1"?"Tax invoice":"Invoice")+'</div><div class="meta">'+esc(v.number)+'<br>Issued '+nice(v.date)+'<br>Due '+nice(v.due)+'</div></div></div>'+
+  '<div class="lbl">Bill to</div><div><b>'+(esc(v.client.name)||"Client name")+'</b>'+(v.client.email?"<br>"+esc(v.client.email):"")+(v.client.phone?"<br>"+esc(v.client.phone):"")+(v.client.addr?"<br>"+esc(v.client.addr).replace(/\n/g,"<br>"):"")+(v.ref?'<br><span class="meta">Ref: '+esc(v.ref)+"</span>":"")+'</div>'+
+  '<table><thead><tr><th>Service</th><th class="num">Professional fee</th><th class="num">Department fee</th></tr></thead><tbody>'+v.items.map(it=>'<tr><td>'+(esc(svcLabel(it.svc))||"—")+((+it.adults||+it.kids)?'<div class="meta">Main applicant'+(+it.adults?" + "+it.adults+" adult(s)":"")+(+it.kids?" + "+it.kids+" child(ren)":"")+"</div>":"")+(it.onshore&&ONSHORE.has(+it.svc)?'<div class="meta">Includes onshore application charge</div>':"")+'</td><td class="num">'+money(it.prof)+'</td><td class="num">'+money(it.gov)+"</td></tr>").join("")+'</tbody></table>'+
+  '<div class="tot"><div><span>Professional fees</span><span class="num">'+money(t.prof)+'</span></div>'+(S.gst==="1"?'<div><span>GST 10% on professional fees</span><span class="num">'+money(t.gst)+"</span></div>":"")+'<div><span>Department fees (no GST)</span><span class="num">'+money(t.gov)+'</span></div><div><span>Total</span><span class="num">'+money(t.total)+'</span></div>'+(+v.paid?'<div><span>Paid</span><span class="num">−'+money(v.paid)+"</span></div>":"")+'<div class="grand"><span>Balance due</span><span class="num">'+money(t.bal)+'</span></div></div>'+
+  (v.notes?'<div class="lbl">Notes</div><div style="white-space:pre-line">'+esc(v.notes)+"</div>":"")+
+  '<div class="foot">'+esc(S.bank)+"\n\nDepartment of Home Affairs charges are passed on at cost and may change without notice. The charge payable is the one in force on the day the application is lodged.</div>"}
+
+$("newBtn").onclick=()=>{loadForm(blankInv());toast("New invoice started")};
+$("saveBtn").onclick=async()=>{const v=readForm();if(!v.number){toast("Add an invoice number first");return}
+  if(INV.some(x=>x.number===v.number&&x.id!==v.id)){toast("That invoice number is already used");return}
+  if(!v.id)v.id=v.number.replace(/[^A-Za-z0-9_.~:@+-]/g,"-")+"-"+Date.now().toString(36);v.updated=new Date().toISOString();
+  try{await store.putInv(JSON.parse(JSON.stringify(v)));const i=INV.findIndex(x=>x.id===v.id);if(i<0)INV.push(JSON.parse(JSON.stringify(v)));else INV[i]=JSON.parse(JSON.stringify(v));$("formTitle").textContent="Edit invoice "+v.number;renderList();renderRem();toast("Invoice "+v.number+" saved")}
+  catch(e){toast("Could not save: "+(e&&e.code||"try again"))}};
+
+/* ---------- PDF ---------- */
+function buildPdf(v,logo){const J=window.jspdf&&window.jspdf.jsPDF;if(!J)return null;const t=totals(v),d=new J({unit:"mm",format:"a4"});const W=210,L=16,R=W-16;let y=18;
+  const C=rgb(S.color);d.setFillColor(...C);d.rect(0,0,W,6,"F");let X=L;if(logo){try{const pr=d.getImageProperties(logo),h=16,w=Math.min(40,h*pr.width/pr.height);d.addImage(logo,"PNG",L,y-6,w,h);X=L+w+5}catch(e){}}d.setTextColor(13,18,32);d.setFont("helvetica","bold");d.setFontSize(16);d.text(S.name||"",X,y);
+  d.setFontSize(20);d.setTextColor(...C);d.text(S.gst==="1"?"TAX INVOICE":"INVOICE",R,y,{align:"right"});d.setTextColor(90,99,120);d.setFont("helvetica","normal");d.setFontSize(9);
+  const left=[S.abn&&"ABN "+S.abn,S.marn&&"MARN "+S.marn,S.email,S.phone,...(S.addr||"").split("\n")].filter(Boolean);left.forEach((s,i)=>d.text(s,X,y+6+i*4.5));
+  ["Invoice no. "+v.number,"Issued "+nice(v.date),"Due "+nice(v.due)].forEach((s,i)=>d.text(s,R,y+6+i*4.5,{align:"right"}));
+  y=Math.max(y+6+left.length*4.5,y+20)+6;d.setDrawColor(...C);d.setLineWidth(.8);d.line(L,y,R,y);y+=8;
+  d.setFont("helvetica","bold");d.setTextColor(90,99,120);d.text("BILL TO",L,y);y+=5;d.setTextColor(13,18,32);d.setFontSize(11);d.text(v.client.name||"",L,y);d.setFont("helvetica","normal");d.setFontSize(9);
+  [v.client.email,v.client.phone,...(v.client.addr||"").split("\n"),v.ref&&"Ref: "+v.ref].filter(Boolean).forEach(s=>{y+=4.5;d.text(s,L,y)});y+=10;
+  d.setFillColor(238,242,255);d.rect(L,y-5,R-L,8,"F");d.setFont("helvetica","bold");d.text("Service",L+2,y);d.text("Professional fee",150,y,{align:"right"});d.text("Department fee",R-2,y,{align:"right"});y+=8;d.setFont("helvetica","normal");
+  for(const it of v.items){const lines=d.splitTextToSize(svcLabel(it.svc)||"—",100);if(+it.adults||+it.kids)lines.push("Main applicant"+(+it.adults?" + "+it.adults+" adult(s)":"")+(+it.kids?" + "+it.kids+" child(ren)":""));
+    if(y+lines.length*4.5>270){d.addPage();y=20}d.text(lines,L+2,y);d.text(money(it.prof),150,y,{align:"right"});d.text(money(it.gov),R-2,y,{align:"right"});y+=lines.length*4.5+3;d.setDrawColor(217,223,236);d.setLineWidth(.2);d.line(L,y-2,R,y-2);y+=3}
+  const rows=[["Professional fees",t.prof]];if(S.gst==="1")rows.push(["GST 10% on professional fees",t.gst]);rows.push(["Department fees (no GST)",t.gov],["Total",t.total]);if(+v.paid)rows.push(["Paid",-v.paid]);
+  if(y>230){d.addPage();y=20}for(const[k,n]of rows){d.text(k,120,y);d.text(money(n),R-2,y,{align:"right"});y+=5.5}
+  d.setDrawColor(13,18,32);d.setLineWidth(.6);d.line(120,y-3,R,y-3);d.setFont("helvetica","bold");d.setFontSize(12);y+=3;d.text("Balance due",120,y);d.text(money(t.bal),R-2,y,{align:"right"});y+=10;
+  d.setFontSize(9);d.setFont("helvetica","normal");if(v.notes){d.setFont("helvetica","bold");d.text("Notes",L,y);d.setFont("helvetica","normal");const n=d.splitTextToSize(v.notes,R-L);d.text(n,L,y+5);y+=5+n.length*4.5+4}
+  if(y>250){d.addPage();y=20}d.setTextColor(90,99,120);const f=d.splitTextToSize((S.bank||"")+"\n\nDepartment of Home Affairs charges are passed on at cost and may change without notice. The charge payable is the one in force on the day the application is lodged.",R-L);d.text(f,L,Math.max(y,255-f.length*4));
+  return d}
+$("pdfBtn").onclick=async()=>{const v=readForm();let logo=null;try{logo=await toPng(logoSrc(),300)}catch(e){}const d=buildPdf(v,logo);if(!d){toast("The PDF tool did not load. Reload the page and try again.");return}
+  const name=(v.number||"invoice")+(v.client.name?" "+v.client.name:"")+".pdf",blob=d.output("blob");
+  if(downloads){try{await downloads.save({filename:name,data:blob});toast("PDF saved")}catch(e){if(e&&e.code==="declined")return;toast("Download not available here: "+(e&&e.code||"error"))}return}
+  try{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){toast("Download blocked in this view")}};
+
+/* ---------- list ---------- */
+function renderList(){const q=$("lSearch").value.toLowerCase(),st=$("lStatus").value;
+  const rows=INV.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.number||"").localeCompare(a.number||"")).filter(v=>{const s=status(v);if(st&&s!==st)return false;if(!q)return true;return[v.number,v.client.name,v.client.email,v.ref,...v.items.map(i=>svcLabel(i.svc))].join(" ").toLowerCase().includes(q)});
+  $("listBox").innerHTML=!INV.length?'<div class="empty">No saved invoices yet. Fill in the New invoice tab and press Save.</div>':!rows.length?'<div class="empty">No invoices match.</div>':
+  '<div class="scroll"><table class="list stack"><thead><tr><th>Number</th><th>Client</th><th>Service</th><th>Issued</th><th>Due</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead><tbody>'+rows.map(v=>{const s=status(v);return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'</td><td>'+esc(svcLabel(v.items[0]&&v.items[0].svc))+(v.items.length>1?" +"+(v.items.length-1):"")+'</td><td>'+nice(v.date)+'</td><td>'+nice(v.due)+'</td><td class="num">'+money(totals(v).bal)+'</td><td><span class="pill '+s+'">'+s[0].toUpperCase()+s.slice(1)+'</span></td><td><div class="bar"><button class="btn ghost small" data-open="'+esc(v.id)+'">Open</button>'+(s!=="paid"?'<button class="btn ghost small" data-paid="'+esc(v.id)+'">Mark paid</button>':"")+'<button class="btn danger small" data-rm="'+esc(v.id)+'">Delete</button></div></td></tr>'}).join("")+"</tbody></table></div>"}
+$("lSearch").oninput=renderList;$("lStatus").onchange=renderList;
+let pendingDel=null;
+$("listBox").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.find(x=>x.id===(d.open||d.paid||d.rm));if(!v)return;
+  if(d.open){loadForm(v);show("new")}
+  if(d.paid){v.status="paid";v.paid=totals({...v,paid:0}).total;await store.putInv(v);renderList();renderRem();toast(v.number+" marked as paid")}
+  if(d.rm){if(pendingDel!==v.id){pendingDel=v.id;e.target.textContent="Press again to delete";setTimeout(()=>{pendingDel=null;renderList()},4000);return}
+    await store.delInv(v.id);INV=INV.filter(x=>x.id!==v.id);pendingDel=null;renderList();renderRem();toast(v.number+" deleted")}});
+
+/* ---------- reminders ---------- */
+function nextRem(v){if(!v.rem||!v.rem.on||status(v)==="paid"||!v.due||!v.client.email)return null;const last=(v.rem.sent||[]).slice(-1)[0]||"";
+  const sched=[addDays(v.due,-(+v.rem.before||0)),v.due];for(let k=1;k<=12;k++)sched.push(addDays(v.due,k*(+v.rem.every||7)));return sched.find(d=>d>last)||null}
+const fill=(s,v)=>s.replace(/\{client\}/g,v.client.name||"there").replace(/\{number\}/g,v.number).replace(/\{balance\}/g,money(totals(v).bal)).replace(/\{due\}/g,nice(v.due)).replace(/\{business\}/g,S.name);
+function renderRem(){const t=today(),all=INV.map(v=>({v,n:nextRem(v)})).filter(x=>x.n).sort((a,b)=>a.n.localeCompare(b.n));const due=all.filter(x=>x.n<=t),next=all.filter(x=>x.n>t);
+  const b=$("remBadge");b.hidden=!due.length;b.textContent=due.length;
+  const row=(x,isDue)=>{const v=x.v,sub=fill(S.subj,v),body=fill(S.body,v),href="mailto:"+encodeURIComponent(v.client.email)+"?subject="+encodeURIComponent(sub)+"&body="+encodeURIComponent(body);
+    return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'<div class="hint">'+esc(v.client.email)+'</div></td><td class="num">'+money(totals(v).bal)+'</td><td>'+nice(v.due)+'</td><td>'+(isDue?"Today":nice(x.n))+'</td><td>'+(isDue?'<div class="bar"><a class="btn small" href="'+esc(href)+'">Open email</a><button class="btn ghost small" data-copy="'+esc(v.id)+'">Copy email</button><button class="btn ghost small" data-sent="'+esc(v.id)+'">Mark as sent</button></div>':"")+'</td></tr>'};
+  const tbl=(list,isDue,empty)=>list.length?'<div class="scroll"><table class="list stack"><thead><tr><th>Invoice</th><th>Client</th><th class="num">Balance</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>'+list.map(x=>row(x,isDue)).join("")+"</tbody></table></div>":'<div class="empty">'+empty+"</div>";
+  $("remDue").innerHTML=tbl(due,true,"No reminders due today.");$("remNext").innerHTML=tbl(next,false,"No reminders scheduled. Reminders need a saved, unpaid invoice with a client email.")}
+$("v-rem").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.find(x=>x.id===(d.copy||d.sent));if(!v)return;
+  if(d.copy){const txt="To: "+v.client.email+"\nSubject: "+fill(S.subj,v)+"\n\n"+fill(S.body,v);try{await navigator.clipboard.writeText(txt);toast("Email copied")}catch(err){toast("Copy was blocked in this view")}}
+  if(d.sent){v.rem.sent=[...(v.rem.sent||[]),today()];if(v.status==="draft")v.status="sent";await store.putInv(v);renderRem();renderList();toast("Reminder logged for "+v.number)}});
+
+/* ---------- fees ---------- */
+const FK=["m","a","c","s"];
+function renderFees(){const q=$("feSearch").value.toLowerCase();$("feeTable").innerHTML='<thead><tr><th>Service</th><th>Main</th><th>18+</th><th>Under 18</th><th>2nd instalment</th><th>Note</th></tr></thead><tbody>'+SVC.map((_,i)=>{const no=i+1,l=svcLabel(no);if(q&&!l.toLowerCase().includes(q))return"";const f=fee(no);
+  return'<tr data-no="'+no+'"><td>'+esc(l)+'</td>'+FK.map(k=>'<td><input type="number" min="0" step="1" data-f="'+k+'" aria-label="'+k+'" value="'+(f[k]==null?"":f[k])+'"></td>').join("")+'<td><input class="nt" data-f="n" aria-label="note" value="'+esc(f.n)+'"></td></tr>'}).join("")+"</tbody>";
+  $("feEff").value=FMETA.eff;$("feChk").value=FMETA.chk;$("feOac").value=oac()}
+$("feeTable").addEventListener("input",e=>{const tr=e.target.closest("tr"),k=e.target.dataset.f;if(!tr||!k)return;const no=+tr.dataset.no,f={...fee(no)};f[k]=k==="n"?e.target.value:(e.target.value===""?null:+e.target.value);FEES[no]=f});
+$("feSearch").oninput=renderFees;
+$("feSave").onclick=async()=>{FMETA={eff:$("feEff").value||DEF_EFF,chk:$("feChk").value||today(),oac:$("feOac").value===""?DEF_OAC:+$("feOac").value};try{await store.setDoc("config/fees",{fees:FEES,meta:FMETA});checkFees();if(cur){renderItems();}toast("Department fees saved")}catch(e){toast("Could not save fees")}};
+let resetArm=false;$("feReset").onclick=async e=>{if(!resetArm){resetArm=true;e.target.textContent="Press again to restore";setTimeout(()=>{resetArm=false;e.target.textContent="Restore built-in 2026–27 figures"},4000);return}
+  FEES={};FMETA={eff:DEF_EFF,chk:DEF_CHK,oac:DEF_OAC};await store.setDoc("config/fees",{fees:{},meta:FMETA});renderFees();checkFees();resetArm=false;e.target.textContent="Restore built-in 2026–27 figures";toast("Built-in figures restored")};
+function checkFees(){const eff=FMETA.eff||DEF_EFF;const y=+eff.slice(0,4)+(eff.slice(5)>="07-01"?1:0);const nextJuly=y+"-07-01";const w=$("feeWarn");
+  if(today()>=nextJuly&&(FMETA.chk||"")<nextJuly){w.hidden=false;w.innerHTML="Home Affairs usually changes visa charges on 1 July. The saved fees are from "+esc(nice(eff))+". Check them on the <a href=\"https://immi.homeaffairs.gov.au/visas/getting-a-visa/fees-and-charges/current-visa-pricing\">official pricing table</a> and update the Department fees tab."}else w.hidden=true}
+
+/* ---------- settings ---------- */
+const SMAP={sName:"name",sAbn:"abn",sMarn:"marn",sEmail:"email",sPhone:"phone",sAddr:"addr",sBank:"bank",sGst:"gst",sPrefix:"prefix",sTerms:"terms",sSubj:"subj",sBody:"body"};
+function renderSet(){for(const[id,k]of Object.entries(SMAP))$(id).value=S[k]??"";$("sColor").value=S.color||DEFSET.color;$("logoPrev").src=logoSrc()}
+const SWATCH=["#c8234a","#0b5cad","#6d28d9","#0f766e","#b45309","#1f2937"];
+$("swatches").innerHTML=SWATCH.map(c=>'<button type="button" data-c="'+c+'" style="background:'+c+'" aria-label="Use colour '+c+'"></button>').join("");
+$("swatches").onclick=e=>{const c=e.target.dataset.c;if(c){$("sColor").value=c;S.color=c;applyBrand()}};
+$("sColor").oninput=e=>{S.color=e.target.value;applyBrand()};
+$("sLogo").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});S.logo=await toPng(url,400);applyBrand();toast("Logo added. Press Save settings to keep it.")}catch(err){toast("That image could not be read")}e.target.value=""};
+$("logoReset").onclick=()=>{S.logo="";applyBrand();toast("Invee logo restored. Press Save settings to keep it.")};
+$("setSave").onclick=async()=>{for(const[id,k]of Object.entries(SMAP))S[k]=$(id).value;S.color=$("sColor").value||DEFSET.color;try{await store.setDoc("config/company",S);renderPaper();renderRem();toast("Settings saved")}catch(e){toast("Could not save settings")}};
+
+/* ---------- tabs ---------- */
+function show(v){for(const b of document.querySelectorAll("nav button"))b.setAttribute("aria-selected",b.dataset.v===v);for(const s of document.querySelectorAll(".view"))s.classList.toggle("on",s.id==="v-"+v);if(v==="fees")renderFees();if(v==="list")renderList();if(v==="rem")renderRem();if(v==="set")renderSet()}
+document.querySelector("nav").addEventListener("click",e=>{const b=e.target.closest("button");if(b)show(b.dataset.v)});
+
+/* ---------- start ---------- */
+async function loadAll(){try{const c=await store.getDoc("config/company");if(c)S={...DEFSET,...c};const f=await store.getDoc("config/fees");if(f){FEES=f.fees||{};FMETA=f.meta||FMETA}INV=(await store.invoices())||[]}catch(e){toast("Some saved data could not be loaded")}
+  if(FMETA.oac==null)FMETA.oac=DEF_OAC;applyBrand();checkFees();loadForm(blankInv());renderList();renderRem()}
+loadForm(blankInv());applyBrand();checkFees();
+(async()=>{const use=window.claude&&window.claude.use;let mode="Saved in this browser only.";
+  if(use){try{const timer=new Promise(r=>setTimeout(()=>r(null),10000));db=await Promise.race([window.claude.use("db"),timer]);downloads=await Promise.race([window.claude.use("downloads"),new Promise(r=>setTimeout(()=>r(null),3000))])}catch(e){db=null}}
+  if(db)mode="Saved to your Claude account — available on any device.";$("storeMode").textContent=mode;await loadAll()})();
+}
+</script>
+</body>
+</html>
