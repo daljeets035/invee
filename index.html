@@ -80,6 +80,7 @@ table.fees input.nt{width:260px}
 .pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
 .pill.draft{background:var(--zone);color:var(--mute)}.pill.sent{background:var(--zone);color:var(--co2)}.pill.paid{background:light-dark(#e3f6ec,#10291c);color:var(--ok)}.pill.overdue{background:light-dark(#fde8e6,#2e1311);color:var(--bad)}
 .empty{text-align:center;color:var(--mute);padding:40px 16px}
+.mailbox{margin-top:14px;padding:14px;border-radius:10px;background:var(--zone);border:1px solid var(--line)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(120px);background:#0d1220;color:#fff;padding:12px 18px;border-radius:10px;transition:transform .25s;z-index:9;max-width:90vw}
 .toast.on{transform:translateX(-50%) translateY(0)}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -136,14 +137,16 @@ table.fees input.nt{width:260px}
           <div><label for="fPaid">Amount already paid (AUD)</label><input id="fPaid" type="number" min="0" step="0.01" value="0"></div>
           <div><label for="rOn">Email reminders</label><select id="rOn"><option value="1">On</option><option value="0">Off</option></select></div>
           <div><label for="rBefore">First reminder (days before due)</label><input id="rBefore" type="number" min="0" value="3"></div>
-          <div><label for="rEvery">Then every (days after due)</label><input id="rEvery" type="number" min="1" value="7"></div>
+          <div><label for="rEvery">Then every (days, until paid)</label><input id="rEvery" type="number" min="1" value="7"></div>
         </div>
         <label for="fNotes" style="margin-top:12px">Notes on invoice</label><textarea id="fNotes" rows="2"></textarea>
         <div class="bar" style="margin-top:16px">
           <button class="btn" id="saveBtn" type="button">Save invoice</button>
           <button class="btn ghost" id="pdfBtn" type="button">Download PDF</button>
+          <button class="btn ghost" id="mailBtn" type="button">Email invoice to client</button>
           <button class="btn ghost" id="newBtn" type="button">Start a new invoice</button>
         </div>
+        <div id="mailBox" class="mailbox" hidden></div>
       </div>
     </div>
     <div><div class="paper" id="paper"></div></div>
@@ -161,7 +164,7 @@ table.fees input.nt{width:260px}
 </section>
 
 <section class="view" id="v-rem">
-  <div class="note">Reminders are checked every time this page opens. Each due reminder gets an email draft addressed to the client, already filled in. Open it in your email app and press send, or copy it. Then press <b>Mark as sent</b> to schedule the next one.</div>
+  <div class="note">Reminders repeat every 7 days (or the interval you set on each invoice) until the invoice is marked paid, and every email copies in your business. Reminders are checked every time this page opens. Each due reminder gets an email draft addressed to the client, already filled in. Open it in your email app and press send, or copy it. Then press <b>Mark as sent</b> to schedule the next one.</div>
   <div class="card"><h2>Due now</h2><div id="remDue"></div></div>
   <div class="card"><h2>Coming up</h2><div id="remNext"></div></div>
 </section>
@@ -204,10 +207,15 @@ table.fees input.nt{width:260px}
     </div>
   </div>
   <div class="card">
-    <h2>Reminder email</h2>
-    <p class="hint">You can use {client}, {number}, {balance}, {due} and {business}.</p>
-    <label for="sSubj">Subject</label><input id="sSubj">
-    <label for="sBody" style="margin-top:12px">Message</label><textarea id="sBody" rows="7"></textarea>
+    <h2>Emails to clients</h2>
+    <p class="hint">You can use {client}, {number}, {total}, {balance}, {due}, {bank} and {business}.</p>
+    <label for="sCc">CC on every email</label><input id="sCc" type="text" placeholder="Leave blank to use your business email">
+    <p class="hint">Separate several addresses with commas.</p>
+    <label for="sISubj" style="margin-top:12px">Invoice email subject</label><input id="sISubj">
+    <label for="sIBody" style="margin-top:12px">Invoice email message</label><textarea id="sIBody" rows="8"></textarea>
+    <h3 style="font-size:16px;margin-top:20px">Payment reminder</h3>
+    <label for="sSubj" style="margin-top:8px">Reminder subject</label><input id="sSubj">
+    <label for="sBody" style="margin-top:12px">Reminder message</label><textarea id="sBody" rows="7"></textarea>
     <div class="bar" style="margin-top:16px"><button class="btn" id="setSave" type="button">Save settings</button></div>
   </div>
 </section>
@@ -265,7 +273,7 @@ const store={
 
 /* ---------- state ---------- */
 const DEFSET={name:"Invee",color:"#c8234a",logo:"",abn:"",marn:"",email:"",phone:"",addr:"",bank:"Bank: \nBSB: \nAccount: \nReference: your invoice number",gst:"1",prefix:"INV-",terms:14,
-subj:"Payment reminder – invoice {number}",body:"Dear {client},\n\nThis is a friendly reminder that invoice {number} has a balance of {balance}, due on {due}.\n\nIf you have already paid, please ignore this message. Reply to this email if you have any questions.\n\nKind regards,\n{business}"};
+cc:"",isubj:"Invoice {number} from {business}",ibody:"Dear {client},\n\nPlease find attached invoice {number} for {total}. The balance of {balance} is due on {due}.\n\nPayment details:\n{bank}\n\nKind regards,\n{business}",subj:"Payment reminder – invoice {number}",body:"Dear {client},\n\nThis is a friendly reminder that invoice {number} has a balance of {balance}, due on {due}.\n\nIf you have already paid, please ignore this message. Reply to this email if you have any questions.\n\nKind regards,\n{business}"};
 let S={...DEFSET},FEES={},FMETA={eff:DEF_EFF,chk:DEF_CHK,oac:DEF_OAC},INV=[],cur=null;
 const fee=no=>FEES[no]||DEF[no]||P(null);
 
@@ -289,7 +297,7 @@ function status(v){if(v.status==="paid"||(totals(v).bal<=0&&totals(v).total>0))r
 const svcOptions=sel=>'<option value="">Choose a service…</option>'+GROUPS.map(([a,b,g])=>'<optgroup label="'+esc(g)+'">'+SVC.slice(a-1,b).map((_,i)=>{const no=a+i;return'<option value="'+no+'"'+(no==sel?" selected":"")+">"+esc(svcLabel(no))+"</option>"}).join("")+"</optgroup>").join("");
 
 /* ---------- form ---------- */
-function loadForm(v){cur=JSON.parse(JSON.stringify(v));cur.items.forEach(norm);$("formTitle").textContent=v.id?"Edit invoice "+v.number:"New invoice";
+function loadForm(v){const mb=$("mailBox");if(mb){mb.hidden=true;mb.innerHTML=""}cur=JSON.parse(JSON.stringify(v));cur.items.forEach(norm);$("formTitle").textContent=v.id?"Edit invoice "+v.number:"New invoice";
   $("fNum").value=v.number;$("fDate").value=v.date;$("fDue").value=v.due;$("fStatus").value=v.status==="overdue"?"sent":v.status;
   $("cName").value=v.client.name;$("cEmail").value=v.client.email;$("cPhone").value=v.client.phone;$("cAddr").value=v.client.addr;$("cRef").value=v.ref;
   $("fPaid").value=v.paid;$("fNotes").value=v.notes;$("rOn").value=v.rem.on?"1":"0";$("rBefore").value=v.rem.before;$("rEvery").value=v.rem.every;renderItems();renderPaper()}
@@ -357,6 +365,16 @@ $("pdfBtn").onclick=async()=>{const v=readForm();let logo=null;try{logo=await to
   if(downloads){try{await downloads.save({filename:name,data:blob});toast("PDF saved")}catch(e){if(e&&e.code==="declined")return;toast("Download not available here: "+(e&&e.code||"error"))}return}
   try{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){toast("Download blocked in this view")}};
 
+/* ---------- email invoice ---------- */
+$("mailBtn").onclick=()=>{const v=readForm(),box=$("mailBox");if(!v.client.email||!/@/.test(v.client.email)){toast("Add the client's email address first");$("cEmail").focus();return}
+  const sub=fill(S.isubj||DEFSET.isubj,v),body=fill(S.ibody||DEFSET.ibody,v),cc=ccList();
+  box.hidden=false;box.innerHTML='<p style="margin:0 0 8px"><b>Email ready</b> to '+esc(v.client.email)+(cc?' · CC '+esc(cc):' · <span class="hint warn" style="display:inline">add your business email in Settings to be copied in</span>')+'</p>'+
+  '<div class="bar"><a class="btn small" id="mailOpen" href="'+esc(mailHref(v.client.email,sub,body))+'">Open in email app</a><button class="btn ghost small" type="button" id="mailCopy">Copy email</button><button class="btn ghost small" type="button" id="mailDone">Mark invoice as sent</button></div>'+
+  '<p class="hint">Download the PDF first and attach it to the email. If the email app does not open, use Copy email and paste it into your email.</p>';
+  $("mailCopy").onclick=async()=>{try{await navigator.clipboard.writeText(mailText(v.client.email,sub,body));toast("Email copied")}catch(e){toast("Copy was blocked here")}};
+  $("mailDone").onclick=async()=>{readForm();cur.status=cur.status==="paid"?"paid":"sent";cur.emailed=today();$("fStatus").value=cur.status;if(cur.id){await store.putInv(JSON.parse(JSON.stringify(cur)));const i=INV.findIndex(x=>x.id===cur.id);if(i>=0)INV[i]=JSON.parse(JSON.stringify(cur));renderList();renderRem();toast("Marked as sent")}else{toast("Marked as sent. Press Save invoice to keep it.")}};
+};
+
 /* ---------- list ---------- */
 function renderList(){const q=$("lSearch").value.toLowerCase(),st=$("lStatus").value;
   const rows=INV.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.number||"").localeCompare(a.number||"")).filter(v=>{const s=status(v);if(st&&s!==st)return false;if(!q)return true;return[v.number,v.client.name,v.client.email,v.ref,...v.items.map(i=>svcLabel(i.svc))].join(" ").toLowerCase().includes(q)});
@@ -371,17 +389,22 @@ $("listBox").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.f
     await store.delInv(v.id);INV=INV.filter(x=>x.id!==v.id);pendingDel=null;renderList();renderRem();toast(v.number+" deleted")}});
 
 /* ---------- reminders ---------- */
-function nextRem(v){if(!v.rem||!v.rem.on||status(v)==="paid"||!v.due||!v.client.email)return null;const last=(v.rem.sent||[]).slice(-1)[0]||"";
-  const sched=[addDays(v.due,-(+v.rem.before||0)),v.due];for(let k=1;k<=12;k++)sched.push(addDays(v.due,k*(+v.rem.every||7)));return sched.find(d=>d>last)||null}
-const fill=(s,v)=>s.replace(/\{client\}/g,v.client.name||"there").replace(/\{number\}/g,v.number).replace(/\{balance\}/g,money(totals(v).bal)).replace(/\{due\}/g,nice(v.due)).replace(/\{business\}/g,S.name);
+const dBetween=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5);
+// Reminders: X days before due, on the due date, then every N days until the balance is cleared
+function nextRem(v){if(!v.rem||!v.rem.on||status(v)==="paid"||!v.due||!v.client.email)return null;const last=(v.rem.sent||[]).slice(-1)[0]||"",ev=Math.max(1,+v.rem.every||7),first=addDays(v.due,-(+v.rem.before||0));
+  if(!last||last<first)return first;if(last<v.due)return v.due;return addDays(last,ev)}
+const ccList=()=>(S.cc||S.email||"").split(/[,;\s]+/).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).join(",");
+const mailHref=(to,sub,body)=>{const cc=ccList();return"mailto:"+encodeURIComponent(to)+"?"+(cc?"cc="+encodeURIComponent(cc)+"&":"")+"subject="+encodeURIComponent(sub)+"&body="+encodeURIComponent(body)};
+const mailText=(to,sub,body)=>"To: "+to+(ccList()?"\nCc: "+ccList():"")+"\nSubject: "+sub+"\n\n"+body;
+const fill=(s,v)=>s.replace(/\{client\}/g,v.client.name||"there").replace(/\{number\}/g,v.number).replace(/\{balance\}/g,money(totals(v).bal)).replace(/\{due\}/g,nice(v.due)).replace(/\{total\}/g,money(totals(v).total)).replace(/\{bank\}/g,S.bank||"").replace(/\{business\}/g,S.name);
 function renderRem(){const t=today(),all=INV.map(v=>({v,n:nextRem(v)})).filter(x=>x.n).sort((a,b)=>a.n.localeCompare(b.n));const due=all.filter(x=>x.n<=t),next=all.filter(x=>x.n>t);
   const b=$("remBadge");b.hidden=!due.length;b.textContent=due.length;
-  const row=(x,isDue)=>{const v=x.v,sub=fill(S.subj,v),body=fill(S.body,v),href="mailto:"+encodeURIComponent(v.client.email)+"?subject="+encodeURIComponent(sub)+"&body="+encodeURIComponent(body);
-    return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'<div class="hint">'+esc(v.client.email)+'</div></td><td class="num">'+money(totals(v).bal)+'</td><td>'+nice(v.due)+'</td><td>'+(isDue?"Today":nice(x.n))+'</td><td>'+(isDue?'<div class="bar"><a class="btn small" href="'+esc(href)+'">Open email</a><button class="btn ghost small" data-copy="'+esc(v.id)+'">Copy email</button><button class="btn ghost small" data-sent="'+esc(v.id)+'">Mark as sent</button></div>':"")+'</td></tr>'};
+  const row=(x,isDue)=>{const v=x.v,sub=fill(S.subj,v),body=fill(S.body,v),href=mailHref(v.client.email,sub,body);
+    return'<tr><td><b>'+esc(v.number)+'</b></td><td>'+esc(v.client.name)+'<div class="hint">'+esc(v.client.email)+((v.rem.sent||[]).length?' · '+v.rem.sent.length+' reminder(s) sent, last '+nice(v.rem.sent.slice(-1)[0]):'')+'</div></td><td class="num">'+money(totals(v).bal)+'</td><td>'+nice(v.due)+'</td><td>'+(isDue?"Today":nice(x.n))+'</td><td>'+(isDue?'<div class="bar"><a class="btn small" href="'+esc(href)+'">Open email</a><button class="btn ghost small" data-copy="'+esc(v.id)+'">Copy email</button><button class="btn ghost small" data-sent="'+esc(v.id)+'">Mark as sent</button></div>':"")+'</td></tr>'};
   const tbl=(list,isDue,empty)=>list.length?'<div class="scroll"><table class="list stack"><thead><tr><th>Invoice</th><th>Client</th><th class="num">Balance</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>'+list.map(x=>row(x,isDue)).join("")+"</tbody></table></div>":'<div class="empty">'+empty+"</div>";
   $("remDue").innerHTML=tbl(due,true,"No reminders due today.");$("remNext").innerHTML=tbl(next,false,"No reminders scheduled. Reminders need a saved, unpaid invoice with a client email.")}
 $("v-rem").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.find(x=>x.id===(d.copy||d.sent));if(!v)return;
-  if(d.copy){const txt="To: "+v.client.email+"\nSubject: "+fill(S.subj,v)+"\n\n"+fill(S.body,v);try{await navigator.clipboard.writeText(txt);toast("Email copied")}catch(err){toast("Copy was blocked in this view")}}
+  if(d.copy){const txt=mailText(v.client.email,fill(S.subj,v),fill(S.body,v));try{await navigator.clipboard.writeText(txt);toast("Email copied")}catch(err){toast("Copy was blocked in this view")}}
   if(d.sent){v.rem.sent=[...(v.rem.sent||[]),today()];if(v.status==="draft")v.status="sent";await store.putInv(v);renderRem();renderList();toast("Reminder logged for "+v.number)}});
 
 /* ---------- fees ---------- */
@@ -398,7 +421,7 @@ function checkFees(){const eff=FMETA.eff||DEF_EFF;const y=+eff.slice(0,4)+(eff.s
   if(today()>=nextJuly&&(FMETA.chk||"")<nextJuly){w.hidden=false;w.innerHTML="Home Affairs usually changes visa charges on 1 July. The saved fees are from "+esc(nice(eff))+". Check them on the <a href=\"https://immi.homeaffairs.gov.au/visas/getting-a-visa/fees-and-charges/current-visa-pricing\">official pricing table</a> and update the Department fees tab."}else w.hidden=true}
 
 /* ---------- settings ---------- */
-const SMAP={sName:"name",sAbn:"abn",sMarn:"marn",sEmail:"email",sPhone:"phone",sAddr:"addr",sBank:"bank",sGst:"gst",sPrefix:"prefix",sTerms:"terms",sSubj:"subj",sBody:"body"};
+const SMAP={sCc:"cc",sISubj:"isubj",sIBody:"ibody",sName:"name",sAbn:"abn",sMarn:"marn",sEmail:"email",sPhone:"phone",sAddr:"addr",sBank:"bank",sGst:"gst",sPrefix:"prefix",sTerms:"terms",sSubj:"subj",sBody:"body"};
 function renderSet(){for(const[id,k]of Object.entries(SMAP))$(id).value=S[k]??"";$("sColor").value=S.color||DEFSET.color;$("logoPrev").src=logoSrc()}
 const SWATCH=["#c8234a","#0b5cad","#6d28d9","#0f766e","#b45309","#1f2937"];
 $("swatches").innerHTML=SWATCH.map(c=>'<button type="button" data-c="'+c+'" style="background:'+c+'" aria-label="Use colour '+c+'"></button>').join("");
