@@ -47,6 +47,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .item{border:1px solid var(--line);background:var(--zone);border-radius:10px;padding:12px;margin-bottom:12px}
 .item .top{display:flex;gap:8px;align-items:end}
 .item .top>div{flex:1}
+.mem{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}.memh{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}
+.mrow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin-bottom:8px}
+@media(max-width:600px){.mrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mrow>div:first-child{grid-column:1/-1}}
+.memt{margin:8px 0 0;font-size:15px}
 .hint{font-size:13px;color:var(--mute);margin:6px 0 0}
 .hint.warn{color:var(--warn)}
 .note{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:14px}
@@ -266,8 +270,16 @@ let S={...DEFSET},FEES={},FMETA={eff:DEF_EFF,chk:DEF_CHK,oac:DEF_OAC},INV=[],cur
 const fee=no=>FEES[no]||DEF[no]||P(null);
 
 function blankInv(){const d=today();return{id:"",number:nextNumber(),date:d,due:addDays(d,+S.terms||14),status:"draft",client:{name:"",email:"",phone:"",addr:""},ref:"",items:[newItem(57)],paid:0,notes:"",rem:{on:true,before:3,every:7,sent:[]}}}
-function newItem(no){const it={svc:no||"",prof:0,adults:0,kids:0,inc2:false,onshore:ONSHORE.has(+no),gov:0};it.gov=calcGov(it);return it}
-function calcGov(it){if(!it.svc)return 0;const f=fee(it.svc);return (+f.m||0)+(+it.adults||0)*(+f.a||0)+(+it.kids||0)*(+f.c||0)+(it.inc2?(+f.s||0)*(1+(+it.adults||0)):0)+(it.onshore&&ONSHORE.has(+it.svc)?oac()*(1+(+it.adults||0)+(+it.kids||0)):0)}
+const MAXM=5;
+const AGE={a:"18+",c:"under 18"};
+function newItem(no){const it={svc:no||"",prof:0,inc2:false,onshore:ONSHORE.has(+no),main:0,members:[],gov:0};recalc(it);return it}
+const onFee=it=>(it.onshore&&ONSHORE.has(+it.svc))?oac():0;
+function mainFee(it){if(!it.svc)return 0;const f=fee(it.svc);return (+f.m||0)+(it.inc2?(+f.s||0):0)+onFee(it)}
+function memFee(it,m){if(!it.svc)return 0;const f=fee(it.svc);return (m.age==="c"?(+f.c||0):(+f.a||0))+(it.inc2&&m.age!=="c"?(+f.s||0):0)+onFee(it)}
+function sumGov(it){return (+it.main||0)+(it.members||[]).reduce((t,m)=>t+(+m.fee||0),0)}
+function recalc(it){it.main=mainFee(it);for(const m of it.members)m.fee=memFee(it,m);it.gov=sumGov(it);return it.gov}
+function calcGov(it){return recalc(it)}
+function norm(it){if(!Array.isArray(it.members)){const ms=[];for(let k=0;k<(+it.adults||0)&&ms.length<MAXM;k++)ms.push({name:"",age:"a",fee:0});for(let k=0;k<(+it.kids||0)&&ms.length<MAXM;k++)ms.push({name:"",age:"c",fee:0});it.members=ms;const old=+it.gov||0;for(const m of ms)m.fee=memFee(it,m);it.main=Math.max(0,old-ms.reduce((t,m)=>t+m.fee,0))}it.gov=sumGov(it);return it}
 const oac=()=>FMETA.oac==null?DEF_OAC:+FMETA.oac;
 function nextNumber(){let max=0;for(const v of INV){const m=/(\d+)\s*$/.exec(v.number||"");if(m)max=Math.max(max,+m[1])}return (S.prefix||"")+String(max+1).padStart(4,"0")}
 function totals(v){let prof=0,gov=0;for(const it of v.items){prof+=+it.prof||0;gov+=+it.gov||0}const gst=S.gst==="1"?Math.round(prof*10)/100:0;const total=prof+gst+gov;return{prof,gst,gov,total,bal:Math.max(0,total-(+v.paid||0))}}
@@ -277,7 +289,7 @@ function status(v){if(v.status==="paid"||(totals(v).bal<=0&&totals(v).total>0))r
 const svcOptions=sel=>'<option value="">Choose a service…</option>'+GROUPS.map(([a,b,g])=>'<optgroup label="'+esc(g)+'">'+SVC.slice(a-1,b).map((_,i)=>{const no=a+i;return'<option value="'+no+'"'+(no==sel?" selected":"")+">"+esc(svcLabel(no))+"</option>"}).join("")+"</optgroup>").join("");
 
 /* ---------- form ---------- */
-function loadForm(v){cur=JSON.parse(JSON.stringify(v));$("formTitle").textContent=v.id?"Edit invoice "+v.number:"New invoice";
+function loadForm(v){cur=JSON.parse(JSON.stringify(v));cur.items.forEach(norm);$("formTitle").textContent=v.id?"Edit invoice "+v.number:"New invoice";
   $("fNum").value=v.number;$("fDate").value=v.date;$("fDue").value=v.due;$("fStatus").value=v.status==="overdue"?"sent":v.status;
   $("cName").value=v.client.name;$("cEmail").value=v.client.email;$("cPhone").value=v.client.phone;$("cAddr").value=v.client.addr;$("cRef").value=v.ref;
   $("fPaid").value=v.paid;$("fNotes").value=v.notes;$("rOn").value=v.rem.on?"1":"0";$("rBefore").value=v.rem.before;$("rEvery").value=v.rem.every;renderItems();renderPaper()}
@@ -287,25 +299,30 @@ function readForm(){const v=cur;v.number=$("fNum").value.trim();v.date=$("fDate"
 function renderItems(){$("items").innerHTML=cur.items.map((it,i)=>{const f=it.svc?fee(it.svc):null;const blank=f&&f.m==null;
   return'<div class="item" data-i="'+i+'"><div class="top"><div><label for="sv'+i+'">Visa or service</label><select id="sv'+i+'" data-k="svc">'+svcOptions(it.svc)+'</select></div>'+(cur.items.length>1?'<button class="btn danger small" type="button" data-del="'+i+'" aria-label="Remove service">Remove</button>':"")+'</div>'+
   '<div class="row" style="margin-top:10px"><div><label for="pf'+i+'">Professional fee (AUD, ex GST)</label><input id="pf'+i+'" type="number" min="0" step="0.01" data-k="prof" value="'+(+it.prof||0)+'"></div>'+
-  '<div><label for="ad'+i+'">Extra applicants 18+</label><input id="ad'+i+'" type="number" min="0" data-k="adults" value="'+(+it.adults||0)+'"></div>'+
-  '<div><label for="kd'+i+'">Extra applicants under 18</label><input id="kd'+i+'" type="number" min="0" data-k="kids" value="'+(+it.kids||0)+'"></div>'+
-  '<div><label for="gv'+i+'">Department fee (AUD)</label><input id="gv'+i+'" type="number" min="0" step="0.01" data-k="gov" value="'+(+it.gov||0)+'"></div></div>'+
-  (f&&f.s?'<label style="margin-top:10px;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-k="inc2" style="width:20px;min-height:20px;margin:0"'+(it.inc2?" checked":"")+'> Include second instalment ('+money(f.s)+' per adult)</label>':"")+
+  '<div><label for="mn'+i+'">Main applicant department fee (AUD)</label><input id="mn'+i+'" type="number" min="0" step="0.01" data-k="main" value="'+(+it.main||0)+'"></div></div>'+
+  '<div class="mem"><div class="memh"><b>Additional applicants</b> <span class="hint" style="margin:0">'+it.members.length+' of '+MAXM+'</span></div>'+
+  it.members.map((m,j)=>'<div class="mrow" data-j="'+j+'"><div><label for="mnm'+i+'_'+j+'">Applicant '+(j+2)+' name</label><input id="mnm'+i+'_'+j+'" data-m="name" value="'+esc(m.name)+'" placeholder="e.g. partner or child"></div><div><label for="mag'+i+'_'+j+'">Age group</label><select id="mag'+i+'_'+j+'" data-m="age"><option value="a"'+(m.age!=="c"?" selected":"")+'>18 or over</option><option value="c"'+(m.age==="c"?" selected":"")+'>Under 18</option></select></div><div><label for="mfe'+i+'_'+j+'">Department fee (AUD)</label><input id="mfe'+i+'_'+j+'" type="number" min="0" step="0.01" data-m="fee" value="'+(+m.fee||0)+'"></div><button class="btn danger small" type="button" data-mdel="'+j+'" aria-label="Remove applicant '+(j+2)+'">Remove</button></div>'+(f&&(m.age==="c"?f.c:f.a)==null?'<p class="hint warn">No '+AGE[m.age==="c"?"c":"a"]+' charge saved for this visa. Type the fee in, or add it on the Department fees tab.</p>':"")).join("")+
+  (it.members.length<MAXM?'<button class="btn ghost small" type="button" data-madd="1">+ Add applicant</button>':'<p class="hint">Maximum of '+MAXM+' additional applicants reached.</p>')+
+  '<p class="memt">Department fee total: <b id="gt'+i+'">'+money(it.gov)+'</b></p></div>'+
+  (f&&f.s?'<label style="margin-top:10px;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-k="inc2" style="width:20px;min-height:20px;margin:0"'+(it.inc2?" checked":"")+'> Include second instalment ('+money(f.s)+' per adult applicant)</label>':"")+
   (it.svc&&ONSHORE.has(+it.svc)?'<label style="margin-top:10px;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-k="onshore" style="width:20px;min-height:20px;margin:0"'+(it.onshore?" checked":"")+'> Lodged in Australia: add onshore application charge ('+money(oac())+' per applicant, from 28 Nov 2026)</label>'+(+it.svc===64||+it.svc===65?'<p class="hint">Not charged for ASEAN citizens, ELICOS or non-award students.</p>':"")+(+it.svc>=56&&+it.svc<=58||+it.svc===82?'<p class="hint">Eligible Pacific Island and Timor-Leste citizens are exempt.</p>':""):"")+
   (f?'<p class="hint'+(blank?" warn":"")+'">'+(blank?"No department fee saved for this service yet. Enter it here, or add it on the Department fees tab.":"Main "+money(f.m)+(f.a!=null?" · 18+ "+money(f.a):"")+(f.c!=null?" · under 18 "+money(f.c):""))+(f.n?" · "+esc(f.n):"")+' <button class="btn ghost small" type="button" data-re="'+i+'">Recalculate</button></p>':"")+'</div>'}).join("")}
 $("items").addEventListener("input",e=>{const box=e.target.closest(".item");if(!box)return;const it=cur.items[+box.dataset.i],k=e.target.dataset.k;if(!k)return;
   if(k==="svc"){it.svc=+e.target.value||"";it.inc2=false;it.onshore=ONSHORE.has(it.svc);it.gov=calcGov(it);renderItems()}
   else if(k==="onshore"){it.onshore=e.target.checked;it.gov=calcGov(it);renderItems()}
   else if(k==="inc2"){it.inc2=e.target.checked;it.gov=calcGov(it);renderItems()}
-  else{it[k]=+e.target.value||0;if(k==="adults"||k==="kids"){it.gov=calcGov(it);const g=box.querySelector('[data-k=gov]');if(g)g.value=it.gov}}renderPaper()});
-$("items").addEventListener("click",e=>{const d=e.target.dataset;if(d.del!=null){cur.items.splice(+d.del,1);renderItems();renderPaper()}if(d.re!=null){const it=cur.items[+d.re];it.gov=calcGov(it);renderItems();renderPaper()}});
+  else{it[k]=+e.target.value||0;if(k==="main"){it.gov=sumGov(it);const g=$("gt"+box.dataset.i);if(g)g.textContent=money(it.gov)}}renderPaper()});
+$("items").addEventListener("input",e=>{const mk=e.target.dataset.m,row=e.target.closest(".mrow");if(!mk||!row)return;const i=+e.target.closest(".item").dataset.i,it=cur.items[i],m=it.members[+row.dataset.j];
+  if(mk==="name")m.name=e.target.value;else if(mk==="age"){m.age=e.target.value==="c"?"c":"a";m.fee=memFee(it,m);it.gov=sumGov(it);renderItems()}else m.fee=+e.target.value||0;
+  it.gov=sumGov(it);const g=$("gt"+i);if(g)g.textContent=money(it.gov);renderPaper()});
+$("items").addEventListener("click",e=>{const d=e.target.dataset;const bx=e.target.closest(".item");if(bx&&(d.madd||d.mdel!=null)){const it=cur.items[+bx.dataset.i];if(d.madd&&it.members.length<MAXM){const m={name:"",age:"a",fee:0};m.fee=memFee(it,m);it.members.push(m)}if(d.mdel!=null)it.members.splice(+d.mdel,1);it.gov=sumGov(it);renderItems();renderPaper();return}if(d.del!=null){cur.items.splice(+d.del,1);renderItems();renderPaper()}if(d.re!=null){const it=cur.items[+d.re];it.gov=calcGov(it);renderItems();renderPaper()}});
 $("addItem").onclick=()=>{readForm();cur.items.push(newItem(""));renderItems();renderPaper()};
 for(const id of["fNum","fDate","fDue","fStatus","cName","cEmail","cPhone","cAddr","cRef","fPaid","fNotes"])$(id).addEventListener("input",()=>{readForm();renderPaper()});
 
 function renderPaper(){const v=readForm(),t=totals(v);
   $("paper").innerHTML='<div class="ph"><div style="display:flex;gap:14px;align-items:flex-start"><img src="'+esc(logoSrc())+'" alt="" style="height:56px;max-width:160px;object-fit:contain"><div><h3>'+esc(S.name)+'</h3><div class="meta">'+[S.abn&&"ABN "+esc(S.abn),S.marn&&"MARN "+esc(S.marn),esc(S.email),esc(S.phone)].filter(Boolean).join(" · ")+(S.addr?"<br>"+esc(S.addr).replace(/\n/g,"<br>"):"")+'</div></div></div><div style="text-align:right"><div class="big">'+(S.gst==="1"?"Tax invoice":"Invoice")+'</div><div class="meta">'+esc(v.number)+'<br>Issued '+nice(v.date)+'<br>Due '+nice(v.due)+'</div></div></div>'+
   '<div class="lbl">Bill to</div><div><b>'+(esc(v.client.name)||"Client name")+'</b>'+(v.client.email?"<br>"+esc(v.client.email):"")+(v.client.phone?"<br>"+esc(v.client.phone):"")+(v.client.addr?"<br>"+esc(v.client.addr).replace(/\n/g,"<br>"):"")+(v.ref?'<br><span class="meta">Ref: '+esc(v.ref)+"</span>":"")+'</div>'+
-  '<table><thead><tr><th>Service</th><th class="num">Professional fee</th><th class="num">Department fee</th></tr></thead><tbody>'+v.items.map(it=>'<tr><td>'+(esc(svcLabel(it.svc))||"—")+((+it.adults||+it.kids)?'<div class="meta">Main applicant'+(+it.adults?" + "+it.adults+" adult(s)":"")+(+it.kids?" + "+it.kids+" child(ren)":"")+"</div>":"")+(it.onshore&&ONSHORE.has(+it.svc)?'<div class="meta">Includes onshore application charge</div>':"")+'</td><td class="num">'+money(it.prof)+'</td><td class="num">'+money(it.gov)+"</td></tr>").join("")+'</tbody></table>'+
+  '<table><thead><tr><th>Service</th><th class="num">Professional fee</th><th class="num">Department fee</th></tr></thead><tbody>'+v.items.map(it=>'<tr><td>'+(esc(svcLabel(it.svc))||"—")+((it.members||[]).length?'<div class="meta">Main applicant: '+money(it.main)+'</div>'+it.members.map((m,j)=>'<div class="meta">'+(esc(m.name)||"Applicant "+(j+2))+' ('+AGE[m.age==="c"?"c":"a"]+'): '+money(m.fee)+'</div>').join(""):"")+(it.onshore&&ONSHORE.has(+it.svc)?'<div class="meta">Includes onshore application charge</div>':"")+'</td><td class="num">'+money(it.prof)+'</td><td class="num">'+money(it.gov)+"</td></tr>").join("")+'</tbody></table>'+
   '<div class="tot"><div><span>Professional fees</span><span class="num">'+money(t.prof)+'</span></div>'+(S.gst==="1"?'<div><span>GST 10% on professional fees</span><span class="num">'+money(t.gst)+"</span></div>":"")+'<div><span>Department fees (no GST)</span><span class="num">'+money(t.gov)+'</span></div><div><span>Total</span><span class="num">'+money(t.total)+'</span></div>'+(+v.paid?'<div><span>Paid</span><span class="num">−'+money(v.paid)+"</span></div>":"")+'<div class="grand"><span>Balance due</span><span class="num">'+money(t.bal)+'</span></div></div>'+
   (v.notes?'<div class="lbl">Notes</div><div style="white-space:pre-line">'+esc(v.notes)+"</div>":"")+
   '<div class="foot">'+esc(S.bank)+"\n\nDepartment of Home Affairs charges are passed on at cost and may change without notice. The charge payable is the one in force on the day the application is lodged.</div>"}
@@ -327,7 +344,7 @@ function buildPdf(v,logo){const J=window.jspdf&&window.jspdf.jsPDF;if(!J)return 
   d.setFont("helvetica","bold");d.setTextColor(90,99,120);d.text("BILL TO",L,y);y+=5;d.setTextColor(13,18,32);d.setFontSize(11);d.text(v.client.name||"",L,y);d.setFont("helvetica","normal");d.setFontSize(9);
   [v.client.email,v.client.phone,...(v.client.addr||"").split("\n"),v.ref&&"Ref: "+v.ref].filter(Boolean).forEach(s=>{y+=4.5;d.text(s,L,y)});y+=10;
   d.setFillColor(238,242,255);d.rect(L,y-5,R-L,8,"F");d.setFont("helvetica","bold");d.text("Service",L+2,y);d.text("Professional fee",150,y,{align:"right"});d.text("Department fee",R-2,y,{align:"right"});y+=8;d.setFont("helvetica","normal");
-  for(const it of v.items){const lines=d.splitTextToSize(svcLabel(it.svc)||"—",100);if(+it.adults||+it.kids)lines.push("Main applicant"+(+it.adults?" + "+it.adults+" adult(s)":"")+(+it.kids?" + "+it.kids+" child(ren)":""));
+  for(const it of v.items){const lines=d.splitTextToSize(svcLabel(it.svc)||"—",100);if((it.members||[]).length){lines.push("Main applicant: "+money(it.main));it.members.forEach((m,j)=>lines.push(...d.splitTextToSize((m.name||"Applicant "+(j+2))+" ("+AGE[m.age==="c"?"c":"a"]+"): "+money(m.fee),100)))}if(it.onshore&&ONSHORE.has(+it.svc))lines.push("Includes onshore application charge");
     if(y+lines.length*4.5>270){d.addPage();y=20}d.text(lines,L+2,y);d.text(money(it.prof),150,y,{align:"right"});d.text(money(it.gov),R-2,y,{align:"right"});y+=lines.length*4.5+3;d.setDrawColor(217,223,236);d.setLineWidth(.2);d.line(L,y-2,R,y-2);y+=3}
   const rows=[["Professional fees",t.prof]];if(S.gst==="1")rows.push(["GST 10% on professional fees",t.gst]);rows.push(["Department fees (no GST)",t.gov],["Total",t.total]);if(+v.paid)rows.push(["Paid",-v.paid]);
   if(y>230){d.addPage();y=20}for(const[k,n]of rows){d.text(k,120,y);d.text(money(n),R-2,y,{align:"right"});y+=5.5}
