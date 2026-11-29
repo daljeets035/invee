@@ -81,6 +81,8 @@ table.fees input.nt{width:260px}
 .pill.draft{background:var(--zone);color:var(--mute)}.pill.sent{background:var(--zone);color:var(--co2)}.pill.paid{background:light-dark(#e3f6ec,#10291c);color:var(--ok)}.pill.overdue{background:light-dark(#fde8e6,#2e1311);color:var(--bad)}
 .empty{text-align:center;color:var(--mute);padding:40px 16px}
 .mailbox{margin-top:14px;padding:14px;border-radius:10px;background:var(--zone);border:1px solid var(--line)}
+.stat{background:var(--zone);border-radius:10px;padding:12px 14px}.stat b{display:block;font:600 22px "Space Grotesk",sans-serif}.stat span{font-size:13px;color:var(--mute)}
+tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(120px);background:#0d1220;color:#fff;padding:12px 18px;border-radius:10px;transition:transform .25s;z-index:9;max-width:90vw}
 .toast.on{transform:translateX(-50%) translateY(0)}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -96,6 +98,7 @@ table.fees input.nt{width:260px}
   <nav role="tablist">
     <button role="tab" data-v="new" aria-selected="true">New invoice</button>
     <button role="tab" data-v="list" aria-selected="false">Invoices</button>
+    <button role="tab" data-v="cli" aria-selected="false">Clients</button>
     <button role="tab" data-v="rem" aria-selected="false">Reminders<span class="badge" id="remBadge" hidden></span></button>
     <button role="tab" data-v="fees" aria-selected="false">Department fees</button>
     <button role="tab" data-v="set" aria-selected="false">Settings</button>
@@ -160,6 +163,22 @@ table.fees input.nt{width:260px}
       <div style="flex:0 1 180px"><label for="lStatus">Status</label><select id="lStatus"><option value="">All</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="overdue">Overdue</option><option value="paid">Paid</option></select></div>
     </div>
     <div id="listBox"></div>
+  </div>
+</section>
+
+<section class="view" id="v-cli">
+  <div class="card">
+    <h2>Clients and sales</h2>
+    <div class="bar" style="margin-bottom:12px;align-items:end">
+      <div style="flex:1 1 200px"><label for="clSearch">Search</label><input id="clSearch" placeholder="Client name or email"></div>
+      <div style="flex:0 1 170px"><label for="clFrom">From</label><input id="clFrom" type="date"></div>
+      <div style="flex:0 1 170px"><label for="clTo">To</label><input id="clTo" type="date"></div>
+      <div style="flex:0 1 170px"><label for="clRange">Quick range</label><select id="clRange"><option value="">All time</option><option value="m">This month</option><option value="lm">Last month</option><option value="fy">This financial year</option><option value="lfy">Last financial year</option></select></div>
+    </div>
+    <div class="bar" style="margin-bottom:14px"><button class="btn" id="clCsv" type="button">Download clients CSV</button><button class="btn ghost" id="invCsv" type="button">Download invoices CSV</button></div>
+    <div id="clStats" class="row" style="margin-bottom:14px"></div>
+    <div id="clBox"></div>
+    <p class="hint">Totals are by invoice date. Clients CSV gives one row per client. Invoices CSV gives one row per invoice with its services, fees, payments and status. Both open in Excel or Google Sheets.</p>
   </div>
 </section>
 
@@ -362,8 +381,7 @@ function buildPdf(v,logo){const J=window.jspdf&&window.jspdf.jsPDF;if(!J)return 
   return d}
 $("pdfBtn").onclick=async()=>{const v=readForm();let logo=null;try{logo=await toPng(logoSrc(),300)}catch(e){}const d=buildPdf(v,logo);if(!d){toast("The PDF tool did not load. Reload the page and try again.");return}
   const name=(v.number||"invoice")+(v.client.name?" "+v.client.name:"")+".pdf",blob=d.output("blob");
-  if(downloads){try{await downloads.save({filename:name,data:blob});toast("PDF saved")}catch(e){if(e&&e.code==="declined")return;toast("Download not available here: "+(e&&e.code||"error"))}return}
-  try{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){toast("Download blocked in this view")}};
+  return saveFile(name,blob,"PDF")};
 
 /* ---------- email invoice ---------- */
 $("mailBtn").onclick=()=>{const v=readForm(),box=$("mailBox");if(!v.client.email||!/@/.test(v.client.email)){toast("Add the client's email address first");$("cEmail").focus();return}
@@ -395,6 +413,47 @@ $("listBox").addEventListener("click",async e=>{const d=e.target.dataset,v=INV.f
   if(d.paid){v.status="paid";v.paid=totals({...v,paid:0}).total;await store.putInv(v);renderList();renderRem();toast(v.number+" marked as paid")}
   if(d.rm){if(pendingDel!==v.id){pendingDel=v.id;e.target.textContent="Press again to delete";setTimeout(()=>{pendingDel=null;renderList()},4000);return}
     await store.delInv(v.id);INV=INV.filter(x=>x.id!==v.id);pendingDel=null;renderList();renderRem();toast(v.number+" deleted")}});
+
+/* ---------- file save ---------- */
+async function saveFile(name,blob,label){
+  if(downloads){try{await downloads.save({filename:name,data:blob});toast(label+" saved")}catch(e){if(e&&e.code==="declined")return;toast("Download not available here: "+(e&&e.code||"error"))}return}
+  try{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();toast(label+" downloaded")}catch(e){toast("Download blocked in this view")}}
+
+/* ---------- clients and sales ---------- */
+const csvCell=x=>{const t=String(x??"");return/[",\n\r]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t};
+const toCsv=rows=>"\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n");
+const n2=x=>(Math.round((+x||0)*100)/100).toFixed(2);
+function clInvoices(){const f=$("clFrom").value,t=$("clTo").value;return INV.filter(v=>(!f||(v.date||"")>=f)&&(!t||(v.date||"")<=t))}
+function clientRows(){const q=$("clSearch").value.toLowerCase(),map=new Map();
+  for(const v of clInvoices()){const key=((v.client.email||"").toLowerCase()||(v.client.name||"").toLowerCase()||"(no name)");const t=totals(v),paid=Math.min(+v.paid||0,t.total);
+    let c=map.get(key);if(!c){c={name:v.client.name||"",email:v.client.email||"",phone:v.client.phone||"",n:0,prof:0,gst:0,gov:0,total:0,paid:0,bal:0,overdue:0,first:v.date||"",last:v.date||"",svc:new Set()};map.set(key,c)}
+    c.n++;c.prof+=t.prof;c.gst+=t.gst;c.gov+=t.gov;c.total+=t.total;c.paid+=paid;c.bal+=t.bal;if(status(v)==="overdue")c.overdue+=t.bal;
+    if((v.date||"")<c.first)c.first=v.date;if((v.date||"")>=c.last){c.last=v.date;if(v.client.name)c.name=v.client.name;if(v.client.phone)c.phone=v.client.phone}
+    for(const it of v.items)if(it.svc)c.svc.add(svcLabel(it.svc))}
+  return[...map.values()].filter(c=>!q||(c.name+" "+c.email).toLowerCase().includes(q)).sort((a,b)=>b.total-a.total)}
+function renderClients(){const rows=clientRows(),T=rows.reduce((a,c)=>{for(const k of["n","prof","gst","gov","total","paid","bal","overdue"])a[k]+=c[k];return a},{n:0,prof:0,gst:0,gov:0,total:0,paid:0,bal:0,overdue:0});
+  $("clStats").innerHTML=[["Clients",rows.length],["Invoices",T.n],["Total billed",money(T.total)],["Received",money(T.paid)],["Outstanding",money(T.bal)],["Professional fees (ex GST)",money(T.prof)]].map(([k,v])=>'<div class="stat"><b>'+esc(v)+'</b><span>'+esc(k)+'</span></div>').join("");
+  $("clBox").innerHTML=!INV.length?'<div class="empty">No saved invoices yet.</div>':!rows.length?'<div class="empty">No clients match these filters.</div>':
+  '<div class="scroll"><table class="list stack"><thead><tr><th>Client</th><th class="num">Invoices</th><th class="num">Professional fees</th><th class="num">GST</th><th class="num">Department fees</th><th class="num">Total billed</th><th class="num">Paid</th><th class="num">Balance</th><th>Last invoice</th></tr></thead><tbody>'+
+  rows.map(c=>'<tr><td><b>'+(esc(c.name)||"—")+'</b><div class="hint">'+esc(c.email)+(c.phone?" · "+esc(c.phone):"")+'</div></td><td class="num">'+c.n+'</td><td class="num">'+money(c.prof)+'</td><td class="num">'+money(c.gst)+'</td><td class="num">'+money(c.gov)+'</td><td class="num">'+money(c.total)+'</td><td class="num">'+money(c.paid)+'</td><td class="num">'+money(c.bal)+(c.overdue?'<div class="hint warn">'+money(c.overdue)+' overdue</div>':"")+'</td><td>'+nice(c.last)+'</td></tr>').join("")+
+  '<tr class="tot"><td>Total</td><td class="num">'+T.n+'</td><td class="num">'+money(T.prof)+'</td><td class="num">'+money(T.gst)+'</td><td class="num">'+money(T.gov)+'</td><td class="num">'+money(T.total)+'</td><td class="num">'+money(T.paid)+'</td><td class="num">'+money(T.bal)+'</td><td></td></tr></tbody></table></div>'}
+const rangeTag=()=>{const f=$("clFrom").value,t=$("clTo").value;return f||t?" "+(f||"start")+" to "+(t||today()):" all time"};
+$("clCsv").onclick=()=>{const rows=clientRows();if(!rows.length){toast("No clients to export");return}
+  const data=[["Client name","Email","Phone","Invoices","Professional fees (ex GST)","GST","Department fees","Total billed","Paid","Balance","Overdue","First invoice","Last invoice","Services"]];
+  for(const c of rows)data.push([c.name,c.email,c.phone,c.n,n2(c.prof),n2(c.gst),n2(c.gov),n2(c.total),n2(c.paid),n2(c.bal),n2(c.overdue),c.first,c.last,[...c.svc].join("; ")]);
+  saveFile("Invee clients"+rangeTag()+".csv",new Blob([toCsv(data)],{type:"text/csv"}),"Clients CSV")};
+$("invCsv").onclick=()=>{const q=$("clSearch").value.toLowerCase(),list=clInvoices().filter(v=>!q||((v.client.name||"")+" "+(v.client.email||"")).toLowerCase().includes(q)).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  if(!list.length){toast("No invoices to export");return}
+  const data=[["Invoice number","Invoice date","Due date","Status","Client name","Email","Phone","File ref","Services","Applicants","Professional fees (ex GST)","GST","Department fees","Total","Paid","Balance","Reminders sent"]];
+  for(const v of list){const t=totals(v);data.push([v.number,v.date,v.due,status(v),v.client.name,v.client.email,v.client.phone,v.ref,v.items.map(it=>svcLabel(it.svc)).filter(Boolean).join("; "),v.items.reduce((a,it)=>a+1+((it.members||[]).length),0),n2(t.prof),n2(t.gst),n2(t.gov),n2(t.total),n2(Math.min(+v.paid||0,t.total)),n2(t.bal),(v.rem&&v.rem.sent||[]).length])}
+  saveFile("Invee invoices"+rangeTag()+".csv",new Blob([toCsv(data)],{type:"text/csv"}),"Invoices CSV")};
+for(const id of["clSearch","clFrom","clTo"])$(id).addEventListener("input",()=>{if(id!=="clSearch")$("clRange").value="";renderClients()});
+$("clRange").onchange=e=>{const d=new Date(),y=d.getFullYear(),m=d.getMonth(),fy=m>=6?y:y-1;let f="",t="";
+  if(e.target.value==="m"){f=iso(new Date(y,m,1));t=iso(new Date(y,m+1,0))}
+  if(e.target.value==="lm"){f=iso(new Date(y,m-1,1));t=iso(new Date(y,m,0))}
+  if(e.target.value==="fy"){f=fy+"-07-01";t=(fy+1)+"-06-30"}
+  if(e.target.value==="lfy"){f=(fy-1)+"-07-01";t=fy+"-06-30"}
+  $("clFrom").value=f;$("clTo").value=t;renderClients()};
 
 /* ---------- reminders ---------- */
 const dBetween=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5);
@@ -444,7 +503,7 @@ $("logoReset").onclick=()=>{S.logo="";applyBrand();toast("Invee logo restored. P
 $("setSave").onclick=async()=>{for(const[id,k]of Object.entries(SMAP))S[k]=$(id).value;S.color=$("sColor").value||DEFSET.color;try{await store.setDoc("config/company",S);renderPaper();renderRem();toast("Settings saved")}catch(e){toast("Could not save settings")}};
 
 /* ---------- tabs ---------- */
-function show(v){for(const b of document.querySelectorAll("nav button"))b.setAttribute("aria-selected",b.dataset.v===v);for(const s of document.querySelectorAll(".view"))s.classList.toggle("on",s.id==="v-"+v);if(v==="fees")renderFees();if(v==="list")renderList();if(v==="rem")renderRem();if(v==="set")renderSet()}
+function show(v){for(const b of document.querySelectorAll("nav button"))b.setAttribute("aria-selected",b.dataset.v===v);for(const s of document.querySelectorAll(".view"))s.classList.toggle("on",s.id==="v-"+v);if(v==="fees")renderFees();if(v==="list")renderList();if(v==="rem")renderRem();if(v==="cli")renderClients();if(v==="set")renderSet()}
 document.querySelector("nav").addEventListener("click",e=>{const b=e.target.closest("button");if(b)show(b.dataset.v)});
 
 /* ---------- start ---------- */
